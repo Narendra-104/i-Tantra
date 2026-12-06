@@ -27,6 +27,8 @@ class LocationPayload(BaseModel):
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
     username: str = Field(min_length=3, max_length=64)
     full_name: str = Field(min_length=1, max_length=128)
     password: str = Field(min_length=6, max_length=128)

@@ -4,18 +4,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.router import api_router
 from app.config import get_settings
 from app.core.rate_limit import SlidingWindowRateLimiter
-from app.db import AsyncSessionLocal, Base, engine
-from app.services.seed import ensure_seed_data
+from app.db import AsyncSessionLocal, ensure_db_initialized
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     if not hasattr(app.state, "session_maker"):
         app.state.session_maker = AsyncSessionLocal
-        async with engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
-        async with AsyncSessionLocal() as db:
-            await ensure_seed_data(db)
+        await ensure_db_initialized()
     yield
 
 
@@ -30,6 +26,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
+        allow_origin_regex=r"https://.*\.vercel\.app|http://localhost:\d+|http://127\.0\.0\.1:\d+",
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],

@@ -13,6 +13,7 @@ import {
 } from '../database/indexedDb';
 import { ApiError, apiClient, getApiBaseUrl, setApiBaseUrl } from '../services/apiClient';
 import { speakBrowserTts, stopBrowserTts } from '../i18n/localization';
+import { p2pService } from '../services/p2pTransport';
 import { wsService } from '../services/wsClient';
 import type {
   AppNotificationItem,
@@ -334,6 +335,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     void refreshData();
     wsService.connect();
+    const pollTimer = window.setInterval(() => {
+      if (!wsConnected && navigator.onLine) {
+        void refreshData();
+      }
+    }, 5000);
     const unsub = wsService.subscribe((evt) => {
       const name = String(evt.event || '');
       if (name === 'connection.established') {
@@ -406,10 +412,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
     return () => {
+      window.clearInterval(pollTimer);
       unsub();
       wsService.disconnect();
     };
-  }, [autoTtsEnabled, backendReachable, isLocalOfflineSession, languageCode, pushNotification, refreshData, speakText, syncNow, user]);
+  }, [autoTtsEnabled, backendReachable, isLocalOfflineSession, languageCode, pushNotification, refreshData, speakText, syncNow, user, wsConnected]);
+
+  useEffect(() => {
+    if (!user) return;
+    return p2pService.subscribePackets((pkt, source) => {
+      if (pkt.sender_id === user.id) return;
+      const incomingMsg: Message = {
+        id: pkt.idempotency_key,
+        idempotency_key: pkt.idempotency_key,
+        sender_id: pkt.sender_id,
+        sender_name: `${pkt.sender_name} [${source === 'BLUETOOTH' ? 'BLE' : 'Wi-Fi P2P'}]`,
+        department_id: (pkt.department_id as DepartmentId | null) ?? null,
+        message_type: pkt.priority === 'SOS' ? 'SOS' : 'DATA',
+        content: pkt.content,
+        priority: pkt.priority,
+        language: pkt.language,
+        sequence_number: 0,
+        protocol_version: '1.0',
+        latitude: pkt.latitude ?? null,
+        longitude: pkt.longitude ?? null,
+        status: 'DELIVERED',
+        client_timestamp: pkt.timestamp,
+        server_accepted_at: pkt.timestamp,
+        local_only: true,
+      };
+      setMessages((prev) => {
+        if (prev.some((m) => m.idempotency_key === incomingMsg.idempotency_key)) return prev;
+        const next = [...prev, incomingMsg];
+        void saveMessagesLocal(next);
+        return next;
+      });
+      if (pkt.priority === 'SOS') {
+        const p2pAlert: SosAlert = {
+          id: pkt.idempotency_key,
+          sender_id: pkt.sender_id,
+          sender_name: pkt.sender_name,
+          target_department_id: (pkt.department_id as DepartmentId | null) ?? null,
+          emergency_type: 'SOS_P2P',
+          description: pkt.content,
+          severity: 'CRITICAL',
+          status: 'ACTIVE',
+          latitude: pkt.latitude ?? null,
+          longitude: pkt.longitude ?? null,
+          created_at: pkt.timestamp,
+          updated_at: pkt.timestamp,
+        };
+        setAlerts((prev) => [p2pAlert, ...prev.filter((a) => a.id !== p2pAlert.id)]);
+      }
+      pushNotification({
+        user_id: user.id,
+        category: pkt.priority === 'SOS' ? 'SOS' : 'CHAT',
+        title: `${pkt.sender_name} (${source})`,
+        body: pkt.content,
+        reference_id: pkt.idempotency_key,
+      });
+      if (autoTtsEnabled) {
+        speakText(pkt.content, pkt.language || languageCode);
+      }
+    });
+  }, [autoTtsEnabled, languageCode, pushNotification, speakText, user]);
 
   const register = useCallback(async (payload: ExtendedRegisterInput): Promise<{ mode: 'cloud' | 'local' }> => {
     // Always store salted PBKDF2 local account copy in IndexedDB (matches Android offline-first auth)
@@ -571,6 +637,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const next = [...prev, optimisticMsg];
         void saveMessagesLocal(next);
         return next;
+      });
+
+      // Also transmit immediately over any open local Bluetooth BLE / Wi-Fi WebRTC P2P channel
+      void p2pService.sendPacket({
+        type: pending.priority === 'SOS' ? 'SOS' : 'MESSAGE',
+        idempotency_key: idem,
+        sender_id: user.id,
+        sender_name: user.full_name,
+        department_id: pending.department_id,
+        content: pending.content,
+        priority: pending.priority,
+        language: pending.language,
+        timestamp: nowIso,
+        latitude: pending.latitude,
+        longitude: pending.longitude,
       });
 
       if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {

@@ -1,6 +1,23 @@
+import os
 from functools import lru_cache
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _default_database_url() -> str:
+    if os.getenv("VERCEL"):
+        # Vercel serverless filesystem is read-only outside /tmp
+        return "sqlite+aiosqlite:////tmp/itantra_hybrid.db"
+    return "sqlite+aiosqlite:///./itantra_hybrid_dev.db"
+
+
+def normalize_database_url(url: str) -> str:
+    clean = url.strip()
+    if clean.startswith("postgres://"):
+        return "postgresql+asyncpg://" + clean[len("postgres://"):]
+    if clean.startswith("postgresql://") and "+asyncpg" not in clean:
+        return "postgresql+asyncpg://" + clean[len("postgresql://"):]
+    return clean
 
 
 class Settings(BaseSettings):
@@ -20,16 +37,15 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 30
-    cookie_secure: bool = False
+    cookie_secure: bool = bool(os.getenv("VERCEL"))
     cookie_samesite: str = "lax"
     rate_limit_per_minute: int = 120
 
     # CORS
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    # Database (defaults to local async SQLite only if DATABASE_URL env is unset in dev;
-    # .env.example & docker-compose.yml use PostgreSQL asyncpg)
-    database_url: str = "sqlite+aiosqlite:///./itantra_hybrid_dev.db"
+    # Database: uses PostgreSQL if DATABASE_URL env is set, else local/tmp async SQLite
+    database_url: str = _default_database_url()
 
     # Redis (optional for multi-instance WS pub/sub)
     redis_url: str = ""
@@ -41,6 +57,10 @@ class Settings(BaseSettings):
 
     # Firebase Admin (optional)
     firebase_credentials_path: str = ""
+
+    @property
+    def normalized_database_url(self) -> str:
+        return normalize_database_url(self.database_url)
 
     @property
     def cors_origin_list(self) -> List[str]:

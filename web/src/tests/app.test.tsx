@@ -150,6 +150,19 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     setApiBaseUrl('');
   });
 
+  it('renders Direct Bluetooth BLE pair control and Direct Wi-Fi P2P pairing controls in Settings', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByRole('button', { name: /PAIR BT/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Create Wi-Fi Pairing Offer/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Use Default/i })).toBeInTheDocument();
+  });
+
   it('distinguishes server acceptance from device delivery and read badges', () => {
     render(
       <div>

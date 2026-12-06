@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bluetooth,
   CheckCircle2,
+  Copy,
   Download,
   Globe,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { SUPPORTED_LANGUAGES, getLanguageMeta } from '../i18n/localization';
+import { p2pService } from '../services/p2pTransport';
 
 type TransportId = 'WIFI_DIRECT' | 'BLUETOOTH_RFCOMM' | 'LAN_UDP';
 
@@ -67,12 +69,23 @@ export const SettingsPage: React.FC = () => {
   const [serverFeedback, setServerFeedback] = useState<string | null>(null);
   const [testingServer, setTestingServer] = useState(false);
 
-  // Offline link transport + Peer Discovery state (matches SettingsScreen.kt)
+  // Offline link transport + Peer Discovery state (matches SettingsScreen.kt + Web Bluetooth / Wi-Fi P2P)
   const [selectedTransport, setSelectedTransport] = useState<TransportId>('WIFI_DIRECT');
   const [isScanning, setIsScanning] = useState(false);
   const [scanNote, setScanNote] = useState<string | null>(null);
+  const [btPeer, setBtPeer] = useState(p2pService.bluetoothPeer);
+  const [wifiP2pStatus, setWifiP2pStatus] = useState(p2pService.wifiP2pStatus);
+  const [wifiOfferOut, setWifiOfferOut] = useState('');
+  const [wifiTokenIn, setWifiTokenIn] = useState('');
   const [manualIp, setManualIp] = useState('');
   const [manualPeers, setManualPeers] = useState<Array<{ id: string; name: string; address: string }>>([]);
+
+  useEffect(() => {
+    return p2pService.subscribeState(() => {
+      setBtPeer(p2pService.bluetoothPeer);
+      setWifiP2pStatus(p2pService.wifiP2pStatus);
+    });
+  }, []);
 
   // Audio & VAD toggles (matches SettingsScreen.kt)
   const [vadSensitivity, setVadSensitivity] = useState<number>(() => {
@@ -122,14 +135,96 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleStartScan = () => {
+  const handleBluetoothConnect = async () => {
+    setSelectedTransport('BLUETOOTH_RFCOMM');
+    if (btPeer) {
+      p2pService.disconnectBluetooth();
+      setScanNote('Disconnected Bluetooth device.');
+      return;
+    }
+    setIsScanning(true);
+    setScanNote('Opening browser Bluetooth device picker...');
+    try {
+      const paired = await p2pService.connectBluetooth();
+      setScanNote(
+        `Paired with ${paired.name}${paired.uartWritable ? ' (BLE UART ready)' : paired.gattConnected ? ' (GATT connected)' : ' (Device paired)'}`
+      );
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Bluetooth pairing cancelled or unsupported.');
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleStartScan = async () => {
+    if (selectedTransport === 'BLUETOOTH_RFCOMM') {
+      await handleBluetoothConnect();
+      return;
+    }
     setIsScanning(true);
     setScanNote(
-      'Web browsers cannot directly access Bluetooth RFCOMM or Wi-Fi P2P hardware sockets. Use Direct Network Connection above for Web sync, or use the i-Tantra Android app for hardware mesh.'
+      'Wi-Fi Direct / LAN mode ready: use "Create Wi-Fi Pairing Offer" below for direct browser-to-browser Wi-Fi P2P, or enter a local Hotspot Gateway IP (e.g. 192.168.43.1:8000).'
     );
   };
 
+  const handleCreateWifiOffer = async () => {
+    setScanNote(null);
+    try {
+      const token = await p2pService.createWifiOffer(callsign || user?.username || 'iTantra-Web');
+      setWifiOfferOut(token);
+      setScanNote('Wi-Fi P2P Offer generated! Copy & send it to the second device, then paste their Answer below.');
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Failed to create Wi-Fi P2P offer');
+    }
+  };
+
+  const handleAcceptWifiOffer = async () => {
+    if (!wifiTokenIn.trim()) return;
+    setScanNote(null);
+    try {
+      const ans = await p2pService.acceptWifiOfferAndCreateAnswer(
+        wifiTokenIn,
+        callsign || user?.username || 'iTantra-Web'
+      );
+      setWifiOfferOut(ans);
+      setWifiTokenIn('');
+      setScanNote('Wi-Fi P2P Answer created! Copy & send it back to the first device to open direct link.');
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Invalid Wi-Fi P2P offer code');
+    }
+  };
+
+  const handleCompleteWifiAnswer = async () => {
+    if (!wifiTokenIn.trim()) return;
+    setScanNote(null);
+    try {
+      await p2pService.completeWifiAnswer(wifiTokenIn);
+      setWifiTokenIn('');
+      setScanNote('Direct Wi-Fi P2P DataChannel active!');
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Invalid Wi-Fi P2P answer code');
+    }
+  };
+
   const discoveredPeers = [
+    ...(btPeer
+      ? [
+          {
+            id: `bt-${btPeer.id}`,
+            name: `${btPeer.name} (Bluetooth)`,
+            address: btPeer.uartWritable ? 'BLE UART Active' : btPeer.gattConnected ? 'GATT Connected' : 'Paired',
+          },
+        ]
+      : []),
+    ...(wifiP2pStatus.state === 'CONNECTED'
+      ? [
+          {
+            id: 'wifi-p2p-active',
+            name: wifiP2pStatus.peerLabel || 'Wi-Fi P2P Peer',
+            address: 'Direct Wi-Fi WebRTC DataChannel',
+          },
+        ]
+      : []),
     ...users.filter((u) => u.id !== user?.id).map((u) => ({
       id: u.id,
       name: u.full_name || u.username,
@@ -138,12 +233,23 @@ export const SettingsPage: React.FC = () => {
     ...manualPeers,
   ];
 
-  const handleAddManualIp = (e: React.FormEvent) => {
+  const handleAddManualIp = async (e: React.FormEvent) => {
     e.preventDefault();
-    const ip = manualIp.trim();
-    if (!ip) return;
-    setManualPeers((prev) => [...prev, { id: `manual-${ip}`, name: `Node (${ip})`, address: `${ip}:9999` }]);
+    const raw = manualIp.trim();
+    if (!raw) return;
+    const url = raw.startsWith('http://') || raw.startsWith('https://') ? raw : `http://${raw}`;
+    setManualPeers((prev) => [...prev.filter((p) => p.id !== `manual-${raw}`), { id: `manual-${raw}`, name: `Hotspot / LAN (${raw})`, address: url }]);
     setManualIp('');
+    try {
+      const ok = await updateBackendUrl(url);
+      setScanNote(
+        ok
+          ? `Connected to Wi-Fi LAN / Hotspot server at ${url}`
+          : `Added ${raw}. No /api/v1/health response on ${url} — check local server port.`
+      );
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Invalid IP / URL');
+    }
   };
 
   const cardStyle: React.CSSProperties = {
@@ -292,14 +398,15 @@ export const SettingsPage: React.FC = () => {
             <label htmlFor="settings-backend-url" style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 600 }}>
               Direct Network Server URL (leave blank for /api/v1 on same origin)
             </label>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input
                 id="settings-backend-url"
                 value={serverInput}
                 onChange={(e) => setServerInput(e.target.value)}
-                placeholder="https://your-fastapi-server.example.com/api/v1"
+                placeholder="https://your-fastapi-server.example.com/api/v1 (blank = same-origin /api/v1)"
                 style={{
                   flex: 1,
+                  minWidth: 180,
                   padding: '0.5rem 0.7rem',
                   borderRadius: 6,
                   border: '1px solid var(--border)',
@@ -317,12 +424,41 @@ export const SettingsPage: React.FC = () => {
                   border: 'none',
                   borderRadius: 6,
                   padding: '0 0.9rem',
+                  minHeight: 38,
                   fontWeight: 800,
                   fontSize: '0.76rem',
                   cursor: 'pointer',
                 }}
               >
                 {testingServer ? 'TESTING...' : 'CONNECT'}
+              </button>
+              <button
+                type="button"
+                disabled={testingServer}
+                onClick={async () => {
+                  setServerInput('/api/v1');
+                  setTestingServer(true);
+                  const ok = await updateBackendUrl('');
+                  setTestingServer(false);
+                  setServerFeedback(
+                    ok
+                      ? 'Connected to built-in Direct Network Server (/api/v1).'
+                      : 'Built-in /api/v1 unreachable on this host.'
+                  );
+                }}
+                style={{
+                  backgroundColor: 'var(--surface-alt)',
+                  color: 'var(--text)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 6,
+                  padding: '0 0.75rem',
+                  minHeight: 38,
+                  fontWeight: 700,
+                  fontSize: '0.74rem',
+                  cursor: 'pointer',
+                }}
+              >
+                Use Default
               </button>
             </div>
             {serverFeedback && (
@@ -378,11 +514,27 @@ export const SettingsPage: React.FC = () => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedTransport(t.id)}
+                  onClick={() => {
+                    if (t.id === 'BLUETOOTH_RFCOMM') {
+                      void handleBluetoothConnect();
+                    } else {
+                      setSelectedTransport(t.id);
+                    }
+                  }}
                   style={{
-                    backgroundColor: isSelected ? 'var(--surface-alt)' : 'var(--accent)',
-                    color: isSelected ? 'var(--accent)' : 'var(--accent-ink)',
-                    border: `1px solid ${isSelected ? 'var(--accent)' : 'transparent'}`,
+                    backgroundColor:
+                      (t.id === 'BLUETOOTH_RFCOMM' && btPeer) || (t.id !== 'BLUETOOTH_RFCOMM' && isSelected)
+                        ? 'var(--surface-alt)'
+                        : 'var(--accent)',
+                    color:
+                      (t.id === 'BLUETOOTH_RFCOMM' && btPeer) || (t.id !== 'BLUETOOTH_RFCOMM' && isSelected)
+                        ? 'var(--accent)'
+                        : 'var(--accent-ink)',
+                    border: `1px solid ${
+                      (t.id === 'BLUETOOTH_RFCOMM' && btPeer) || (t.id !== 'BLUETOOTH_RFCOMM' && isSelected)
+                        ? 'var(--accent)'
+                        : 'transparent'
+                    }`,
                     borderRadius: 6,
                     padding: '6px 12px',
                     fontSize: '0.72rem',
@@ -393,8 +545,18 @@ export const SettingsPage: React.FC = () => {
                     cursor: 'pointer',
                   }}
                 >
-                  {isSelected && <CheckCircle2 size={13} aria-hidden="true" />}
-                  <span>{isSelected ? 'SELECTED' : 'CONNECT'}</span>
+                  {((t.id === 'BLUETOOTH_RFCOMM' && btPeer) || (t.id !== 'BLUETOOTH_RFCOMM' && isSelected)) && (
+                    <CheckCircle2 size={13} aria-hidden="true" />
+                  )}
+                  <span>
+                    {t.id === 'BLUETOOTH_RFCOMM'
+                      ? btPeer
+                        ? 'CONNECTED'
+                        : 'PAIR BT'
+                      : isSelected
+                      ? 'SELECTED'
+                      : 'CONNECT'}
+                  </span>
                 </button>
               </div>
             );
@@ -409,11 +571,11 @@ export const SettingsPage: React.FC = () => {
           <div style={{ display: 'flex', gap: 8 }}>
             <button
               type="button"
-              onClick={handleStartScan}
+              onClick={() => void handleStartScan()}
               style={{ background: 'transparent', border: 'none', color: 'var(--accent)', fontWeight: 700, fontSize: '0.78rem', display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}
             >
               <Search size={14} aria-hidden="true" />
-              <span>Scan</span>
+              <span>{selectedTransport === 'BLUETOOTH_RFCOMM' ? 'Pair Bluetooth' : 'Scan'}</span>
             </button>
             <button
               type="button"
@@ -429,13 +591,13 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div style={cardStyle}>
-          {isScanning && scanNote && (
-            <div style={{ fontSize: '0.76rem', color: 'var(--warn)', marginBottom: discoveredPeers.length > 0 ? 8 : 0 }}>
+          {scanNote && (
+            <div role="status" style={{ fontSize: '0.76rem', color: 'var(--warn)', marginBottom: discoveredPeers.length > 0 ? 8 : 0 }}>
               {scanNote}
             </div>
           )}
           {discoveredPeers.length === 0 ? (
-            !isScanning && (
+            !scanNote && (
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                 No peers discovered. Press &apos;Scan&apos; to discover nearby devices or connect Direct Network above.
               </div>
@@ -481,13 +643,76 @@ export const SettingsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Direct Wi-Fi P2P (WebRTC Local Subnet) Pairing */}
+      {selectedTransport === 'WIFI_DIRECT' && (
+        <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>
+              Direct Wi-Fi P2P Link (Zero-Internet Local Subnet)
+            </div>
+            <span className={`badge ${wifiP2pStatus.state === 'CONNECTED' ? 'badge-ok' : 'badge-info'}`}>
+              {wifiP2pStatus.state}
+            </span>
+          </div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            Connect two browsers on the same Wi-Fi or Hotspot without Internet:
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: '0.76rem' }} onClick={() => void handleCreateWifiOffer()}>
+              Create Wi-Fi Pairing Offer
+            </button>
+            {wifiP2pStatus.state !== 'IDLE' && (
+              <button type="button" className="btn btn-secondary" style={{ minHeight: 36, fontSize: '0.76rem' }} onClick={() => p2pService.disconnectWifiP2p()}>
+                Disconnect P2P
+              </button>
+            )}
+          </div>
+          {wifiOfferOut && (
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                aria-label="Generated Wi-Fi Pairing Code"
+                readOnly
+                value={wifiOfferOut}
+                className="input"
+                style={{ minHeight: 36, fontSize: '0.74rem' }}
+              />
+              <button
+                type="button"
+                aria-label="Copy Pairing Code"
+                className="btn btn-secondary"
+                style={{ minHeight: 36, padding: '0 0.75rem' }}
+                onClick={() => void navigator.clipboard?.writeText(wifiOfferOut)}
+              >
+                <Copy size={14} />
+              </button>
+            </div>
+          )}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <input
+              aria-label="Paste Peer Wi-Fi Pairing Code"
+              value={wifiTokenIn}
+              onChange={(e) => setWifiTokenIn(e.target.value)}
+              placeholder="Paste Offer or Answer code from peer device..."
+              className="input"
+              style={{ flex: 1, minWidth: 160, minHeight: 36, fontSize: '0.78rem' }}
+            />
+            <button type="button" className="btn btn-secondary" style={{ minHeight: 36, fontSize: '0.75rem' }} onClick={() => void handleAcceptWifiOffer()}>
+              Accept Offer
+            </button>
+            <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: '0.75rem' }} onClick={() => void handleCompleteWifiAnswer()}>
+              Complete Answer
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Add Manual IP when LAN UDP is selected */}
       {selectedTransport === 'LAN_UDP' && (
         <div style={cardStyle}>
           <div style={{ fontSize: '0.78rem', fontWeight: 700, marginBottom: 8 }}>
-            Add Manual IP (Fallback if Broadcast blocked)
+            Connect Hotspot / LAN Gateway IP (e.g. 192.168.43.1:8000)
           </div>
-          <form onSubmit={handleAddManualIp} style={{ display: 'flex', gap: 8 }}>
+          <form onSubmit={(e) => void handleAddManualIp(e)} style={{ display: 'flex', gap: 8 }}>
             <input
               aria-label="IP Address"
               value={manualIp}
