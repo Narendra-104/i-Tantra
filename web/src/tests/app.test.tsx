@@ -7,6 +7,7 @@ import { LandingPage } from '../pages/LandingPage';
 import { LanguagePage } from '../pages/LanguagePage';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
+import { SettingsPage } from '../pages/SettingsPage';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
 describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
@@ -96,7 +97,7 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     fetchSpy.mockRestore();
   });
 
-  it('renders Android 5-tab Bottom Navigation and Profile Menu items inside Layout', () => {
+  it('renders clean Android header (without network pills) and 5-tab Bottom Navigation', () => {
     render(
       <AppProvider>
         <MemoryRouter>
@@ -106,6 +107,8 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
         </MemoryRouter>
       </AppProvider>
     );
+    expect(screen.queryByText('Local Offline Mode')).not.toBeInTheDocument();
+    expect(screen.queryByText('Local IndexedDB')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audio' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Dial' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'SOS' })).toBeInTheDocument();
@@ -118,6 +121,22 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByRole('menuitem', { name: 'Department Inbox' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Link & Network Settings' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'Manage Languages' })).toBeInTheDocument();
+  });
+
+  it('renders Link & Network Settings matching Android SettingsScreen plus Direct Network Connection', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByText('LINK & NETWORK SETTINGS')).toBeInTheDocument();
+    expect(screen.getByText('DIRECT NETWORK CONNECTION')).toBeInTheDocument();
+    expect(screen.getByText('OFFLINE LINK TRANSPORT')).toBeInTheDocument();
+    expect(screen.getByText('SILERO VAD SPEECH SENSITIVITY')).toBeInTheDocument();
+    expect(screen.getByText('Read-Back Before Sending')).toBeInTheDocument();
+    expect(screen.getByText('LANGUAGE MODEL PACKS (11 LANGUAGES)')).toBeInTheDocument();
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

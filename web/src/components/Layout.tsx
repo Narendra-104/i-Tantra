@@ -6,12 +6,9 @@ import {
   MessageSquare,
   Mic,
   Phone,
-  RefreshCw,
   ShieldAlert,
   UserCircle,
   Volume2,
-  Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -21,11 +18,6 @@ import { getStrings } from '../i18n/localization';
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     user,
-    isOnline,
-    backendReachable,
-    isLocalOfflineSession,
-    wsConnected,
-    pendingCount,
     alerts,
     messages,
     notifications,
@@ -33,7 +25,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     clearNotifications,
     updateLocalProfile,
     languageCode,
-    syncNow,
     logout,
     announcement,
   } = useApp();
@@ -111,62 +102,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Android MainAppScaffold TopAppBar */}
       <header className="itantra-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', minWidth: 0 }}>
-          <span
-            style={{
-              fontSize: '1.15rem',
-              fontWeight: 800,
-              color: '#00E676',
-              letterSpacing: '0.01em',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {strings.appTitle}
-          </span>
-          <span
-            style={{
-              fontSize: '0.75rem',
-              color: '#9AA4B2',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {user?.full_name} ({user?.role}
-            {user?.department_id ? ` • ${user.department_id}` : ''})
-          </span>
-        </div>
+        <span
+          style={{
+            fontSize: '1.2rem',
+            fontWeight: 700,
+            color: '#00E676',
+            letterSpacing: '0.01em',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {strings.appTitle}
+        </span>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-          <span className={`badge ${isOnline && backendReachable && !isLocalOfflineSession ? 'badge-ok' : 'badge-warn'}`}>
-            {isOnline && backendReachable && !isLocalOfflineSession ? (
-              <Wifi size={12} aria-hidden="true" />
-            ) : (
-              <WifiOff size={12} aria-hidden="true" />
-            )}
-            <span>
-              {isLocalOfflineSession || !backendReachable
-                ? 'Local Offline Mode'
-                : isOnline
-                ? 'Backend Online'
-                : 'Offline Mode'}
-            </span>
-          </span>
-          <span className={`badge ${wsConnected ? 'badge-ok' : 'badge-info'}`}>
-            {wsConnected ? 'WS Live' : isLocalOfflineSession ? 'Local IndexedDB' : 'WS Reconnecting'}
-          </span>
-          {pendingCount > 0 && (
-            <button
-              type="button"
-              onClick={() => void syncNow()}
-              className="btn btn-secondary"
-              style={{ minHeight: 30, padding: '0.2rem 0.55rem', fontSize: '0.75rem' }}
-            >
-              <RefreshCw size={12} aria-hidden="true" />
-              <span>Sync ({pendingCount})</span>
-            </button>
-          )}
-
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
           {/* TTS Quick Action Button (matches Android TopAppBar) */}
           <button
             type="button"
