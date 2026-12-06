@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">i-Tantra</string>
+    <string name="app_tagline">Hybrid Mesh &amp; Internet Emergency Radio</string>
+    <string name="offline_banner">OFFLINE MESH READY</string>
+</resources>

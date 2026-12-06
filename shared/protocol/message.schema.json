@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://itantra.coresense.org/protocol/message.schema.json",
+  "title": "iTantra Hybrid Message Envelope",
+  "type": "object",
+  "required": [
+    "message_id",
+    "sender_id",
+    "message_type",
+    "content",
+    "priority",
+    "language",
+    "timestamp",
+    "sequence_number",
+    "protocol_version",
+    "idempotency_key"
+  ],
+  "properties": {
+    "message_id": { "type": "string", "format": "uuid" },
+    "legacy_msg_id": { "type": ["integer", "null"] },
+    "conversation_id": { "type": ["string", "null"] },
+    "sender_id": { "type": "string" },
+    "receiver_id": { "type": ["string", "null"] },
+    "department_id": {
+      "type": ["string", "null"],
+      "enum": ["NDRF", "MEDICAL", "FIRE", "POLICE", "RAILWAY", "CIVIL", null]
+    },
+    "message_type": {
+      "type": "string",
+      "enum": ["DATA", "SOS", "LOCATION", "CALL_SIGNAL", "CALL_TRANSCRIPT", "SYSTEM"]
+    },
+    "content": { "type": "string", "minLength": 1, "maxLength": 4096 },
+    "priority": { "type": "string", "enum": ["NORMAL", "URGENT", "SOS"] },
+    "language": {
+      "type": "string",
+      "enum": ["hi", "en", "bn", "ta", "te", "mr", "gu", "kn", "ml", "pa", "or"]
+    },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "timestamp_ms": { "type": "integer" },
+    "sequence_number": { "type": "integer", "minimum": 0 },
+    "protocol_version": { "type": "string", "const": "1.0" },
+    "idempotency_key": { "type": "string", "format": "uuid" },
+    "location": {
+      "type": ["object", "null"],
+      "properties": {
+        "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+        "longitude": { "type": "number", "minimum": -180, "maximum": 180 },
+        "accuracy_meters": { "type": ["number", "null"], "minimum": 0 }
+      },
+      "required": ["latitude", "longitude"]
+    },
+    "attachment_metadata": {
+      "type": ["object", "null"],
+      "properties": {
+        "filename": { "type": "string" },
+        "mime_type": { "type": "string" },
+        "size_bytes": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

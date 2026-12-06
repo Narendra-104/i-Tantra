@@ -1,0 +1,180 @@
+import type {
+  AppNotificationItem,
+  Conversation,
+  Department,
+  LocationUpdate,
+  Message,
+  PendingOutboundMessage,
+  SosAlert,
+  User,
+} from '../types';
+
+const API_BASE = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '/api/v1';
+
+// In-memory short-lived token fallback for cross-origin/non-cookie dev; HttpOnly cookie is primary.
+let memoryAccessToken: string | null = null;
+
+export function setMemoryAccessToken(token: string | null): void {
+  memoryAccessToken = token;
+}
+
+export function getMemoryAccessToken(): string | null {
+  return memoryAccessToken;
+}
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...((options.headers as Record<string, string>) || {}),
+  };
+  if (memoryAccessToken && !headers.Authorization) {
+    headers.Authorization = `Bearer ${memoryAccessToken}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      detail = errBody.detail || detail;
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  refresh_token: string;
+  user: User;
+}
+
+export const apiClient = {
+  health: () => request<{ status: string; online_ws_users: number; ai_provider: string }>('/health'),
+
+  register: async (payload: {
+    username: string;
+    full_name: string;
+    password: string;
+    email?: string;
+    mobile_number?: string;
+    role: 'USER' | 'DEPARTMENT';
+    department_id?: string | null;
+    blood_group?: string;
+    gender?: string;
+    address?: string;
+  }) => {
+    const data = await request<AuthTokenResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, platform: 'WEB', device_name: 'i-Tantra Web Client' }),
+    });
+    setMemoryAccessToken(data.access_token);
+    return data;
+  },
+
+  login: async (identifier: string, password: string) => {
+    const data = await request<AuthTokenResponse>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password, platform: 'WEB', device_name: 'i-Tantra Web Client' }),
+    });
+    setMemoryAccessToken(data.access_token);
+    return data;
+  },
+
+  refresh: async () => {
+    const data = await request<AuthTokenResponse>('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    setMemoryAccessToken(data.access_token);
+    return data;
+  },
+
+  logout: async () => {
+    try {
+      await request('/auth/logout', { method: 'POST', body: JSON.stringify({}) });
+    } finally {
+      setMemoryAccessToken(null);
+    }
+  },
+
+  me: () => request<User>('/auth/me'),
+  listUsers: (q = '') => request<User[]>(`/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  updateUser: (userId: string, body: Partial<User>) =>
+    request<User>(`/users/${userId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  listDepartments: () => request<Department[]>('/departments'),
+  listConversations: () => request<Conversation[]>('/conversations'),
+  createConversation: (payload: {
+    conversation_type: 'DIRECT' | 'DEPARTMENT' | 'GLOBAL';
+    title?: string;
+    department_id?: string;
+    participant_ids?: string[];
+  }) => request<Conversation>('/conversations', { method: 'POST', body: JSON.stringify(payload) }),
+
+  listMessages: (params?: { conversation_id?: string; department_id?: string; peer_user_id?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.conversation_id) sp.set('conversation_id', params.conversation_id);
+    if (params?.department_id) sp.set('department_id', params.department_id);
+    if (params?.peer_user_id) sp.set('peer_user_id', params.peer_user_id);
+    const qs = sp.toString();
+    return request<Message[]>(`/messages${qs ? `?${qs}` : ''}`);
+  },
+
+  sendMessage: (payload: PendingOutboundMessage) =>
+    request<Message>('/messages', { method: 'POST', body: JSON.stringify(payload) }),
+
+  ackMessage: (messageId: string) =>
+    request<{ message_id: string; status: string }>(`/messages/${messageId}/ack`, {
+      method: 'POST',
+      body: JSON.stringify({ status: 'DELIVERED' }),
+    }),
+
+  readMessage: (messageId: string) =>
+    request<{ message_id: string; status: string }>(`/messages/${messageId}/read`, {
+      method: 'POST',
+      body: JSON.stringify({ status: 'READ' }),
+    }),
+
+  listSos: () => request<SosAlert[]>('/sos'),
+  createSos: (payload: {
+    target_department_id?: string | null;
+    target_user_id?: string | null;
+    emergency_type: string;
+    description: string;
+    severity: 'HIGH' | 'CRITICAL';
+    language?: string;
+    location?: { latitude: number; longitude: number; accuracy_meters?: number } | null;
+  }) => request<SosAlert>('/sos', { method: 'POST', body: JSON.stringify(payload) }),
+
+  updateSosStatus: (alertId: string, status: SosAlert['status']) =>
+    request<SosAlert>(`/sos/${alertId}`, { method: 'PATCH', body: JSON.stringify({ status }) }),
+
+  shareLocation: (payload: {
+    latitude: number;
+    longitude: number;
+    accuracy_meters?: number;
+    is_emergency: boolean;
+    shared_with_department_id?: string | null;
+    shared_with_user_id?: string | null;
+  }) => request<LocationUpdate>('/location', { method: 'POST', body: JSON.stringify(payload) }),
+
+  getUserLocation: (userId: string) => request<LocationUpdate[]>(`/location/${userId}`),
+
+  syncPush: (messages: PendingOutboundMessage[]) =>
+    request<{ accepted: Array<{ idempotency_key: string; message_id: string; status: string; duplicate: boolean }> }>(
+      '/sync/push',
+      { method: 'POST', body: JSON.stringify({ messages }) }
+    ),
+
+  syncPull: () => request<{ messages: Message[]; alerts: SosAlert[]; server_time: string }>('/sync/pull'),
+
+  listNotifications: () => request<AppNotificationItem[]>('/notifications'),
+  markNotificationRead: (id: string) => request(`/notifications/${id}/read`, { method: 'POST' }),
+};
