@@ -70,3 +70,17 @@ async def test_unauthorized_access_rejected(client):
 
     bad = await client.get("/api/v1/auth/me", headers={"Authorization": "Bearer invalid.jwt.token"})
     assert bad.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_rate_limiter_returns_429_json(client, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config.get_settings(), "rate_limit_per_minute", 2)
+    r1 = await client.get("/api/v1/departments", headers={"x-forwarded-for": "203.0.113.99"})
+    r2 = await client.get("/api/v1/departments", headers={"x-forwarded-for": "203.0.113.99"})
+    r3 = await client.get("/api/v1/departments", headers={"x-forwarded-for": "203.0.113.99"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+    assert "Rate limit" in r3.json()["detail"]

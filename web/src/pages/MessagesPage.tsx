@@ -188,22 +188,41 @@ export const MessagesPage: React.FC = () => {
                 style={{ display: 'flex', justifyContent: isMine ? 'flex-end' : 'flex-start' }}
               >
                 <div
-                  onClick={() => {
-                    if (!isMine && msg.sender_id) setSelectedRecipient(msg.sender_id);
-                  }}
                   style={{
                     maxWidth: '82%',
                     backgroundColor: isMine ? '#004D00' : '#212631',
                     color: '#FFFFFF',
                     borderRadius: isMine ? '12px 12px 0 12px' : '12px 12px 12px 0',
                     padding: '10px 12px',
-                    cursor: isMine ? 'default' : 'pointer',
                     border: '1px solid rgba(255,255,255,0.08)',
                   }}
                 >
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#00E676', marginBottom: 2 }}>
-                    {isMine ? `Me → ${targetTag}` : `${msg.sender_name || msg.sender_id}${msg.department_id ? ` • ${msg.department_id}` : ''}`}
-                  </div>
+                  {isMine ? (
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#00E676', marginBottom: 2 }}>
+                      {`Me → ${targetTag}`}
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (msg.sender_id) setSelectedRecipient(msg.sender_id);
+                      }}
+                      aria-label={`Reply to ${msg.sender_name || msg.sender_id}`}
+                      style={{
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        marginBottom: 2,
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: '#00E676',
+                        cursor: 'pointer',
+                        textAlign: 'left',
+                      }}
+                    >
+                      {`${msg.sender_name || msg.sender_id}${msg.department_id ? ` • ${msg.department_id}` : ''}`}
+                    </button>
+                  )}
                   <div style={{ fontSize: '0.96rem', whiteSpace: 'pre-wrap' }}>{msg.content}</div>
                   <div
                     style={{

@@ -179,20 +179,34 @@ export const DepartmentDashboardPage: React.FC = () => {
           deptMessages.map((msg) => (
             <div
               key={msg.idempotency_key}
-              onClick={() => setReplyTargetId(msg.sender_id)}
               style={{
                 backgroundColor: '#212631',
                 borderRadius: 8,
                 padding: 10,
                 border: replyTargetId === msg.sender_id ? '1px solid #00E676' : '1px solid transparent',
-                cursor: 'pointer',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.84rem', color: '#00E676' }}>
+                <button
+                  type="button"
+                  onClick={() => setReplyTargetId(msg.sender_id)}
+                  aria-label={`Select ${msg.sender_name || msg.sender_id} for reply`}
+                  style={{
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    color: '#00E676',
+                    cursor: 'pointer',
+                  }}
+                >
                   <Bell size={13} aria-hidden="true" />
                   <span>{msg.sender_name || msg.sender_id}</span>
-                </span>
+                </button>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <PriorityBadge priority={msg.priority} />
                   <DeliveryBadge status={msg.status} />

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigation, Play, RefreshCw, Send, Square } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
@@ -34,19 +34,20 @@ export const LocationPage: React.FC = () => {
   const [beaconStatus, setBeaconStatus] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const alertNodes = alerts
-    .filter((a) => typeof a.latitude === 'number' && typeof a.longitude === 'number' && a.sender_id !== user?.id)
-    .map((a) => ({
-      id: `sos-${a.id}`,
-      user_id: `${a.sender_name || a.sender_id} (SOS)`,
-      latitude: a.latitude as number,
-      longitude: a.longitude as number,
-      accuracy_meters: a.accuracy_meters ?? 50,
-      is_emergency: true,
-      recorded_at: a.created_at,
-    }));
-
-  const peerLocations = [...trackedLocations, ...alertNodes];
+  const peerLocations = useMemo(() => {
+    const alertNodes = alerts
+      .filter((a) => typeof a.latitude === 'number' && typeof a.longitude === 'number' && a.sender_id !== user?.id)
+      .map((a) => ({
+        id: `sos-${a.id}`,
+        user_id: `${a.sender_name || a.sender_id} (SOS)`,
+        latitude: a.latitude as number,
+        longitude: a.longitude as number,
+        accuracy_meters: a.accuracy_meters ?? 50,
+        is_emergency: true,
+        recorded_at: a.created_at,
+      }));
+    return [...trackedLocations, ...alertNodes];
+  }, [alerts, trackedLocations, user?.id]);
 
   const fetchGps = (broadcast: boolean) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
