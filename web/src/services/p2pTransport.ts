@@ -189,7 +189,7 @@ class HybridBrowserP2pService {
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotFoundError' || msg.toLowerCase().includes('cancelled')) {
         throw new Error(
-          'No BLE device selected (chooser closed). Browsers only list active BLE-advertising devices — standard Android phones pair via Classic Bluetooth SPP (use "Bluetooth COM Port" below if paired on Windows, Wi-Fi Direct P2P, or the i-Tantra Android APK).'
+          'No BLE device selected. Ensure the nearby phone is running i-Tantra-Hybrid with Bluetooth ON, or use Bluetooth COM Port / Wi-Fi Hotspot (192.168.43.1:8765).'
         );
       }
       throw err;

@@ -36,12 +36,14 @@ import org.coresense.itantra.backend.authentication.CloudAuthState
 import org.coresense.itantra.backend.authentication.DeviceRegistration
 import org.coresense.itantra.backend.authentication.SecureTokenStorage
 import org.coresense.itantra.backend.communication.ApiClient
+import org.coresense.itantra.backend.communication.BleGattBridge
 import org.coresense.itantra.backend.communication.BluetoothTransport
 import org.coresense.itantra.backend.communication.CommunicationManager
 import org.coresense.itantra.backend.communication.ConnectionState
 import org.coresense.itantra.backend.communication.InternetTransport
 import org.coresense.itantra.backend.communication.LanUdpTransport
 import org.coresense.itantra.backend.communication.LinkTransport
+import org.coresense.itantra.backend.communication.LocalWifiBridgeServer
 import org.coresense.itantra.backend.communication.PeerDevice
 import org.coresense.itantra.backend.communication.TransportType
 import org.coresense.itantra.backend.communication.WebSocketManager
@@ -233,6 +235,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val networkMonitor = NetworkMonitor(context)
 
     val bluetoothTransport = BluetoothTransport(context, viewModelScope)
+    val bleGattBridge = BleGattBridge(context, viewModelScope)
+    val localWifiBridgeServer = LocalWifiBridgeServer(viewModelScope)
     val wifiDirectTransport = WifiDirectTransport(context, viewModelScope)
     val lanUdpTransport = LanUdpTransport(viewModelScope, context)
     val internetTransport = InternetTransport(apiClient, webSocketManager, secureTokenStorage, viewModelScope)
@@ -394,6 +398,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         // Sync incoming packets and delivery updates from reliability engine
         observeReliabilityEngine()
+
+        // Start browser-compatible BLE GATT and Local Wi-Fi Hotspot bridges
+        bleGattBridge.start()
+        localWifiBridgeServer.start()
+        viewModelScope.launch {
+            bleGattBridge.incomingPackets.collect { packet ->
+                handleIncomingPacket(packet)
+            }
+        }
+        viewModelScope.launch {
+            localWifiBridgeServer.incomingPackets.collect { packet ->
+                handleIncomingPacket(packet)
+            }
+        }
 
         // Keep receiverDepartment in sync with persistent identity
         viewModelScope.launch {
@@ -1414,6 +1432,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             reliabilityEngine.enqueue(packet)
+            bleGattBridge.sendPacket(packet)
+            localWifiBridgeServer.recordLocalPacket(packet)
 
             // Queue for hybrid Internet sync when Internet transport is active or authenticated cloud session exists
             if (packet.type != PacketType.LOCATION &&
@@ -1448,6 +1468,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         viewModelScope.launch(Dispatchers.IO) {
             reliabilityEngine.enqueue(packet)
+            bleGattBridge.sendPacket(packet)
+            localWifiBridgeServer.recordLocalPacket(packet)
             reliabilityEngine.messageDeliveryUpdates.collect { (id, state) ->
                 if (id == msgId) {
                     if (state is DeliveryState.Delivered) {
@@ -1579,6 +1601,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             logLocationDiagnostic("TX_BEACON", packet, acc, fixTime, System.currentTimeMillis(), "Transmitting fresh live GPS beacon")
             reliabilityEngine.enqueue(packet)
+            bleGattBridge.sendPacket(packet)
+            localWifiBridgeServer.recordLocalPacket(packet)
         }
     }
 
@@ -2207,6 +2231,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         audioRecorder.stop()
         gpsProvider.stopContinuousUpdates()
         activeTransport.close()
+        bleGattBridge.stop()
+        localWifiBridgeServer.stop()
         internetTransport.close()
         networkMonitor.close()
         sttEngine.close()

@@ -743,18 +743,38 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Add Manual IP when LAN UDP is selected */}
+      {/* Add Manual IP + 1-Tap Android Hotspot Bridge when LAN UDP is selected */}
       {selectedTransport === 'LAN_UDP' && (
-        <div style={cardStyle}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 700, marginBottom: 8 }}>
-            Connect Hotspot / LAN Gateway IP (e.g. 192.168.43.1:8000)
+        <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+            Connect Android Wi-Fi Hotspot / LAN Bridge
           </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ minHeight: 38, fontSize: '0.78rem' }}
+            onClick={async () => {
+              const hotspotUrl = 'http://192.168.43.1:8765';
+              try {
+                const ok = await updateBackendUrl(hotspotUrl);
+                setScanNote(
+                  ok
+                    ? 'Connected directly to Android Wi-Fi Hotspot Bridge (192.168.43.1:8765)!'
+                    : 'Turn on Hotspot on the Android phone running i-Tantra-Hybrid, join its Wi-Fi, then tap Connect again (note HTTPS pages may block http:// local LAN requests unless opened over http:// or localhost).'
+                );
+              } catch (err) {
+                setScanNote(err instanceof Error ? err.message : 'Hotspot connection failed');
+              }
+            }}
+          >
+            Connect Android Hotspot (192.168.43.1:8765)
+          </button>
           <form onSubmit={(e) => void handleAddManualIp(e)} style={{ display: 'flex', gap: 8 }}>
             <input
               aria-label="IP Address"
               value={manualIp}
               onChange={(e) => setManualIp(e.target.value)}
-              placeholder="192.168.43.1"
+              placeholder="e.g. 192.168.1.25:8765"
               style={{
                 flex: 1,
                 padding: '0.5rem 0.7rem',
