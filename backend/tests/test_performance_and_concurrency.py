@@ -121,3 +121,11 @@ async def test_concurrent_users_department_isolation_and_batch_efficiency(client
     assert loc.status_code == 201
     denied_loc = await client.get(f"/api/v1/location/{u1['user']['id']}", headers=h_u2)
     assert denied_loc.status_code == 403
+
+    # Verify /ai/classify Pydantic length bound rejects oversized payload (>2000 chars) cleanly
+    bad_ai = await client.post("/api/v1/ai/classify", json={"content": "x" * 2500})
+    assert bad_ai.status_code == 422
+    ok_ai = await client.post("/api/v1/ai/classify", json={"content": "Medical emergency trapped in flood"})
+    assert ok_ai.status_code == 200
+    assert ok_ai.json()["advisory_only"] is True
+

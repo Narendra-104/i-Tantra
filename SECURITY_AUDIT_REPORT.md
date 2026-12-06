@@ -1,0 +1,15 @@
+# i-Tantra Hybrid Ecosystem — Security Audit Report
+
+## 1. Audited Controls & Implemented Fixes
+
+| Control Area | Verification & Status | Evidence |
+|---|---|---|
+| **Password Hashing** | **PASS** — Argon2id (`time_cost=2, memory_cost=65536, parallelism=2`) on backend; PBKDF2-HMAC-SHA256 (`65536` iterations + 16-byte random salt) for Android & Web offline verifiers | `backend/app/core/security.py`, `SecureTokenStorage.kt`, `indexedDb.ts`, `pytest` (`13/13`), `vitest` (`17/17`) |
+| **JWT & Refresh Rotation** | **PASS** — HS256 JWT requires `type == "access"`; single-use SHA-256 refresh tokens revoke active account token chains on reuse detection | `backend/app/api/v1/auth.py`, `test_security_headers_and_refresh_reuse_revocation` |
+| **Device & Token Isolation** | **PASS** — Android Keystore `AES256_GCM` `EncryptedSharedPreferences`; backend clears stale `fcm_token` on account switches; HTTP-only cookies | `SecureTokenStorage.kt`, `auth.py`, `devices.py` |
+| **Rate Limiting & Brute Force** | **PASS** — Fixed `SlidingWindowRateLimiter` to return HTTP `429` JSON instead of middleware `500`, bounds memory (`>1024`), limits auth endpoints to `<=20/min` | `backend/app/core/rate_limit.py`, `test_rate_limiter_returns_429_json` |
+| **Authorization & Privacy (RBAC/IDOR)** | **PASS** — Enforced self/admin `PATCH /users/{id}`, direct conversation membership checks (`403`), department isolation on SOS/messages, and private GPS `403` isolation | `test_concurrent_users_department_isolation_and_batch_efficiency`, `test_sos_lifecycle_and_location_privacy` |
+| **Input Validation & WebSocket Guards** | **PASS** — Pydantic schemas (`AiClassifyRequest` 2000-char limit, `(0,0)` coordinate rejection, `fcm_token` cap `512`), parameterized SQLAlchemy preventing SQLi, 32 KB WS frame limit, `WS_1008_POLICY_VIOLATION` | `schemas.py`, `health.py`, `ws_routes.py` |
+| **Android Local Bridges & Transport** | **PASS** — `network_security_config.xml` blocks cleartext globally except `localhost`/`127.0.0.1`/`10.0.2.2`; `LocalWifiBridgeServer.kt` restricts CORS origins, strips CRLF, timeouts `5000 ms`, validates JSON (`400`), caps body (`413`) | `AndroidManifest.xml`, `network_security_config.xml`, `LocalWifiBridgeServer.kt` |
+| **HTTP Security Headers & CSP** | **PASS (Config/Local) / FAIL (Live stale deploy)** — Added `SecurityHeadersMiddleware` in FastAPI (`nosniff`, `DENY`, `Referrer-Policy`, `Permissions-Policy`, `Cache-Control: no-store` on `/auth*`) and `Content-Security-Policy` in `vercel.json` / `web/vercel.json`; live URL still serves older `05eeff6` without headers | `main.py`, `vercel.json`, `web/vercel.json`, `LIVE_PRODUCTION_VERIFICATION_REPORT.md` |
+| **Dependency Vulnerability Scan** | **PASS (Prod) / 6 Dev Advisories** — `npm audit --omit=dev` reported **0 vulnerabilities** (`prod: 11`). Full `npm audit` reported 6 advisories inside `vitest@2.x` dev-only tooling (`tinypool`, `@vitest/mocker`, nested `esbuild<=0.24.2`) | `npm audit --omit=dev --json` (`AUDIT_PROD_EXIT=0`) |

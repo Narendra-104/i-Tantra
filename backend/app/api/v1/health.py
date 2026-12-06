@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
@@ -9,6 +10,10 @@ from app.services.fcm_service import fcm_service
 from app.websocket.connection_manager import ws_manager
 
 router = APIRouter(tags=["Health & Advisory"])
+
+
+class AiClassifyRequest(BaseModel):
+    content: str = Field(default="", max_length=2000)
 
 
 @router.get("/health")
@@ -32,8 +37,8 @@ async def health_check(db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/ai/classify")
-async def classify_emergency_text(payload: dict):
-    content = str(payload.get("content", "")).strip()
+async def classify_emergency_text(payload: AiClassifyRequest):
+    content = payload.content.strip()
     if not content:
         return {"provider": "mock-deterministic", "advisory_only": True, "suggested_department": "NDRF", "suggested_priority": "NORMAL", "summary": ""}
     return await ai_assistant.classify_message(content)

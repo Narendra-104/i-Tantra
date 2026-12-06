@@ -18,6 +18,8 @@ import { DialPage } from '../pages/DialPage';
 import { PRIVATE_ROUTE_SEO, PUBLIC_ROUTE_SEO, resolveRouteSeo } from '../seo/routeMeta';
 import { setApiBaseUrl } from '../services/apiClient';
 import { p2pService } from '../services/p2pTransport';
+import { wsService } from '../services/wsClient';
+import { findAndVerifyLocalAccount, hashPasswordPbkdf2, saveLocalAccount } from '../database/indexedDb';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
 describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
@@ -324,5 +326,33 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
       expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
       unmount();
     }
+  });
+
+  it('verifies offline PBKDF2 account hashing and WebSocket disconnected safety', async () => {
+    const { saltB64, hashB64 } = await hashPasswordPbkdf2('ResponderPass123!');
+    await saveLocalAccount({
+      id: 'offline-test-1',
+      username: 'offline_responder',
+      full_name: 'Offline Responder',
+      aadhar: '',
+      email: 'offline@example.com',
+      mobile_number: '9998887776',
+      address: 'Sector 4',
+      birth_date: '01/01/1995',
+      blood_group: 'O+',
+      gender: 'Other',
+      role: 'DEPARTMENT',
+      department_id: 'MEDICAL',
+      password_salt_b64: saltB64,
+      password_hash_b64: hashB64,
+      created_at: new Date().toISOString(),
+    });
+    const verified = await findAndVerifyLocalAccount('offline_responder', 'ResponderPass123!');
+    expect(verified?.department_id).toBe('MEDICAL');
+    const rejected = await findAndVerifyLocalAccount('offline_responder', 'WrongPassword');
+    expect(rejected).toBeNull();
+
+    wsService.disconnect();
+    expect(wsService.send({ event: 'ping' })).toBe(false);
   });
 });
