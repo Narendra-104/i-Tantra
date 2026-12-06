@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Languages } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { SUPPORTED_LANGUAGES, getStrings } from '../i18n/localization';
@@ -124,7 +124,7 @@ export const LanguagePage: React.FC = () => {
                     {lang.nativeName} ({lang.displayName})
                   </span>
                   {!isInstalled && (
-                    <span style={{ fontSize: '0.62rem', color: '#FFB300', fontWeight: 600 }}>
+                    <span style={{ fontSize: '0.75rem', color: '#FFB300', fontWeight: 600 }}>
                       [Web Pack / Browser]
                     </span>
                   )}
@@ -166,6 +166,18 @@ export const LanguagePage: React.FC = () => {
         >
           {strings.nextBtn}
         </button>
+
+        <nav
+          aria-label="Platform Information"
+          style={{ display: 'flex', justifyContent: 'center', gap: '1.25rem', fontSize: '0.82rem', color: '#94A3B8' }}
+        >
+          <Link to="/overview" style={{ color: '#00E5FF', textDecoration: 'underline' }}>
+            Platform Overview
+          </Link>
+          <Link to="/login" style={{ color: '#00E676', textDecoration: 'underline' }}>
+            Responder Sign In
+          </Link>
+        </nav>
       </div>
     </main>
   );

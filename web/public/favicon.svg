@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="i-Tantra Shield">
+  <rect width="64" height="64" rx="14" fill="#0f1115" />
+  <path d="M32 8 50 15v15c0 12.2-7.6 22.7-18 26-10.4-3.3-18-13.8-18-26V15z" fill="#161a22" stroke="#00e676" stroke-width="3.5" />
+  <circle cx="32" cy="31" r="6" fill="#00e676" />
+  <path d="M21 25a13 13 0 0 1 22 0M17 34a17 17 0 0 0 30 0" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+</svg>

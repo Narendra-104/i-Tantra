@@ -256,4 +256,16 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('provides crawlable navigation links with descriptive text on the initial entry screen', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <LanguagePage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByRole('link', { name: /Platform Overview/i })).toHaveAttribute('href', '/overview');
+    expect(screen.getByRole('link', { name: /Responder Sign In/i })).toHaveAttribute('href', '/login');
+  });
 });
