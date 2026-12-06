@@ -14,7 +14,7 @@ from app.models.models import (
     NotificationModel,
     UserModel,
 )
-from app.schemas.schemas import MessageCreateRequest, MessageResponse
+from app.schemas.schemas import MessageCreateRequest, MessageResponse, SosResponse
 from app.services.fcm_service import fcm_service
 from app.websocket.connection_manager import ws_manager
 
@@ -106,51 +106,108 @@ async def resolve_or_create_conversation(
     return conv
 
 
-async def to_message_response(db: AsyncSession, msg: MessageModel) -> MessageResponse:
-    sender_res = await db.execute(select(UserModel.full_name).where(UserModel.id == msg.sender_id))
-    sender_name = sender_res.scalar_one_or_none()
+async def to_message_responses(db: AsyncSession, msgs: list[MessageModel]) -> list[MessageResponse]:
+    """Batch-load sender names and delivery/read receipt counts to avoid N+1 queries."""
+    if not msgs:
+        return []
 
-    delivered_count = (
+    sender_ids = {m.sender_id for m in msgs}
+    msg_ids = [m.id for m in msgs]
+
+    sender_rows = (
+        await db.execute(select(UserModel.id, UserModel.full_name).where(UserModel.id.in_(sender_ids)))
+    ).all()
+    sender_names = {uid: name for uid, name in sender_rows}
+
+    delivered_rows = (
         await db.execute(
-            select(func.count()).select_from(MessageReceiptModel).where(
-                MessageReceiptModel.message_id == msg.id,
+            select(MessageReceiptModel.message_id, func.count())
+            .where(
+                MessageReceiptModel.message_id.in_(msg_ids),
                 MessageReceiptModel.status.in_(["DELIVERED", "READ"]),
             )
+            .group_by(MessageReceiptModel.message_id)
         )
-    ).scalar_one()
-    read_count = (
+    ).all()
+    delivered_counts = {mid: cnt for mid, cnt in delivered_rows}
+
+    read_rows = (
         await db.execute(
-            select(func.count()).select_from(MessageReceiptModel).where(
-                MessageReceiptModel.message_id == msg.id,
+            select(MessageReceiptModel.message_id, func.count())
+            .where(
+                MessageReceiptModel.message_id.in_(msg_ids),
                 MessageReceiptModel.status == "READ",
             )
+            .group_by(MessageReceiptModel.message_id)
         )
-    ).scalar_one()
+    ).all()
+    read_counts = {mid: cnt for mid, cnt in read_rows}
 
-    return MessageResponse(
-        id=msg.id,
-        legacy_msg_id=msg.legacy_msg_id,
-        idempotency_key=msg.idempotency_key,
-        conversation_id=msg.conversation_id,
-        sender_id=msg.sender_id,
-        sender_name=sender_name,
-        receiver_id=msg.receiver_id,
-        department_id=msg.department_id,
-        message_type=msg.message_type,
-        content=msg.content,
-        priority=msg.priority,
-        language=msg.language,
-        sequence_number=msg.sequence_number,
-        protocol_version=msg.protocol_version,
-        latitude=msg.latitude,
-        longitude=msg.longitude,
-        accuracy_meters=msg.accuracy_meters,
-        status=msg.status,
-        client_timestamp=msg.client_timestamp,
-        server_accepted_at=msg.server_accepted_at,
-        delivered_count=delivered_count,
-        read_count=read_count,
-    )
+    return [
+        MessageResponse(
+            id=msg.id,
+            legacy_msg_id=msg.legacy_msg_id,
+            idempotency_key=msg.idempotency_key,
+            conversation_id=msg.conversation_id,
+            sender_id=msg.sender_id,
+            sender_name=sender_names.get(msg.sender_id),
+            receiver_id=msg.receiver_id,
+            department_id=msg.department_id,
+            message_type=msg.message_type,
+            content=msg.content,
+            priority=msg.priority,
+            language=msg.language,
+            sequence_number=msg.sequence_number,
+            protocol_version=msg.protocol_version,
+            latitude=msg.latitude,
+            longitude=msg.longitude,
+            accuracy_meters=msg.accuracy_meters,
+            status=msg.status,
+            client_timestamp=msg.client_timestamp,
+            server_accepted_at=msg.server_accepted_at,
+            delivered_count=delivered_counts.get(msg.id, 0),
+            read_count=read_counts.get(msg.id, 0),
+        )
+        for msg in msgs
+    ]
+
+
+async def to_message_response(db: AsyncSession, msg: MessageModel) -> MessageResponse:
+    return (await to_message_responses(db, [msg]))[0]
+
+
+async def to_sos_responses(db: AsyncSession, alerts: list[EmergencyAlertModel]) -> list[SosResponse]:
+    """Batch-load sender names for SOS alerts to avoid N+1 queries."""
+    if not alerts:
+        return []
+    sender_ids = {a.sender_id for a in alerts}
+    sender_rows = (
+        await db.execute(select(UserModel.id, UserModel.full_name).where(UserModel.id.in_(sender_ids)))
+    ).all()
+    sender_names = {uid: name for uid, name in sender_rows}
+    return [
+        SosResponse(
+            id=a.id,
+            message_id=a.message_id,
+            sender_id=a.sender_id,
+            sender_name=sender_names.get(a.sender_id),
+            target_department_id=a.target_department_id,
+            target_user_id=a.target_user_id,
+            emergency_type=a.emergency_type,
+            description=a.description,
+            severity=a.severity,
+            status=a.status,
+            latitude=a.latitude,
+            longitude=a.longitude,
+            accuracy_meters=a.accuracy_meters,
+            acknowledged_by=a.acknowledged_by,
+            acknowledged_at=a.acknowledged_at,
+            resolved_at=a.resolved_at,
+            created_at=a.created_at,
+            updated_at=a.updated_at,
+        )
+        for a in alerts
+    ]
 
 
 async def persist_and_route_message(

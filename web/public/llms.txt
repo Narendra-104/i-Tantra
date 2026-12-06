@@ -2,17 +2,18 @@
 
 > Unified offline mesh + real-time internet emergency communication platform for Android and Web responders.
 
-## Overview
 i-Tantra connects Android field devices (Bluetooth SPP/BLE GATT, Wi-Fi Direct, LAN UDP, offline 11-language STT/TTS) and Web emergency responders through a shared FastAPI, WebSocket, and PostgreSQL/SQLite synchronization backend.
 
-## Public Entry Routes
-- `/language`: 11-language pre-login selector (English, Hindi, Marathi, Bengali, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Odia).
-- `/overview`: Architecture and emergency capabilities summary.
-- `/login`: Responder & user sign-in with local offline IndexedDB fallback.
-- `/register`: Account and department onboarding (NDRF, Medical, Fire, Police, Railway, Civil Defence).
+## Public Pages
 
-## Responder Capabilities
-- Emergency SOS dispatch with priority routing and acknowledgement tracking.
+- [Select Language](/language): Choose from 11 Indian and English voice/UI languages to launch i-Tantra.
+- [Platform Overview](/overview): Architecture, offline Android mesh capabilities, and 6-department SOS overview.
+- [Responder Sign In](/login): Sign in via cloud FastAPI backend or local IndexedDB offline mode.
+- [Create Account](/register): Register a citizen or emergency department member account.
+
+## Core Capabilities
+
+- Emergency SOS dispatch with priority routing across NDRF, Medical, Fire, Police, Railway, and Civil Defence.
 - Live GPS radar tracking and authorized emergency location sharing.
-- Voice Radio / Dial captions with Text-to-Speech (TTS) synthesis across 11 languages.
+- Voice Radio and Dial captions with multilingual Text-to-Speech synthesis across 11 languages.
 - Direct Bluetooth BLE/COM Serial and Wi-Fi P2P/Hotspot local bridge support.

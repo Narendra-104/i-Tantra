@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
+import axe from 'axe-core';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProvider } from '../context/AppContext';
+import { AppRoutes } from '../App';
 import { Layout } from '../components/Layout';
 import { LandingPage } from '../pages/LandingPage';
 import { LanguagePage } from '../pages/LanguagePage';
@@ -13,6 +15,7 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { SosPage } from '../pages/SosPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { DialPage } from '../pages/DialPage';
+import { PRIVATE_ROUTE_SEO, PUBLIC_ROUTE_SEO, resolveRouteSeo } from '../seo/routeMeta';
 import { setApiBaseUrl } from '../services/apiClient';
 import { p2pService } from '../services/p2pTransport';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
@@ -267,5 +270,59 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     );
     expect(screen.getByRole('link', { name: /Platform Overview/i })).toHaveAttribute('href', '/overview');
     expect(screen.getByRole('link', { name: /Responder Sign In/i })).toHaveAttribute('href', '/login');
+  });
+
+  it('enforces unique titles/descriptions on public routes and noindex on private routes', async () => {
+    const publicEntries = Object.values(PUBLIC_ROUTE_SEO);
+    expect(new Set(publicEntries.map((r) => r.title)).size).toBe(publicEntries.length);
+    expect(new Set(publicEntries.map((r) => r.description)).size).toBe(publicEntries.length);
+    expect(publicEntries.every((r) => r.indexable)).toBe(true);
+    expect(Object.values(PRIVATE_ROUTE_SEO).every((r) => !r.indexable)).toBe(true);
+
+    for (const meta of publicEntries) {
+      render(
+        <AppProvider>
+          <MemoryRouter initialEntries={[meta.path]}>
+            <AppRoutes />
+          </MemoryRouter>
+        </AppProvider>
+      );
+      await waitFor(() => {
+        expect(document.title).toBe(meta.title);
+      });
+      const desc = document.head.querySelector('meta[name="description"]');
+      const robots = document.head.querySelector('meta[name="robots"]');
+      const ogTitle = document.head.querySelector('meta[property="og:title"]');
+      expect(desc?.getAttribute('content')).toBe(meta.description);
+      expect(robots?.getAttribute('content')).toBe('index, follow');
+      expect(ogTitle?.getAttribute('content')).toBe(meta.title);
+    }
+
+    expect(resolveRouteSeo('/dashboard').indexable).toBe(false);
+    expect(resolveRouteSeo('/settings').indexable).toBe(false);
+  });
+
+  it('passes automated axe-core accessibility audits across public and responder screens', async () => {
+    const views = [
+      <AppProvider key="lang"><MemoryRouter><LanguagePage /></MemoryRouter></AppProvider>,
+      <MemoryRouter key="land"><LandingPage /></MemoryRouter>,
+      <AppProvider key="login"><MemoryRouter><LoginPage /></MemoryRouter></AppProvider>,
+      <AppProvider key="reg"><MemoryRouter><RegisterPage /></MemoryRouter></AppProvider>,
+      <AppProvider key="dash"><MemoryRouter><Layout><DashboardPage /></Layout></MemoryRouter></AppProvider>,
+      <AppProvider key="sos"><MemoryRouter><Layout><SosPage /></Layout></MemoryRouter></AppProvider>,
+      <AppProvider key="set"><MemoryRouter><Layout><SettingsPage /></Layout></MemoryRouter></AppProvider>,
+    ];
+
+    for (const ui of views) {
+      const { container, unmount } = render(ui);
+      const results = await axe.run(container, {
+        rules: {
+          'color-contrast': { enabled: false },
+          region: { enabled: true },
+        },
+      });
+      expect(results.violations, JSON.stringify(results.violations, null, 2)).toEqual([]);
+      unmount();
+    }
   });
 });

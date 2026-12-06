@@ -6,13 +6,12 @@ from app.core.dependencies import get_current_user
 from app.db import get_db
 from app.models.models import EmergencyAlertModel, MessageModel, UserModel
 from app.schemas.schemas import (
-    SosResponse,
     SyncPullResponse,
     SyncPushItemResult,
     SyncPushRequest,
     SyncPushResponse,
 )
-from app.services.messaging_service import persist_and_route_message, to_message_response
+from app.services.messaging_service import persist_and_route_message, to_message_responses, to_sos_responses
 from app.websocket.connection_manager import ws_manager
 
 router = APIRouter(prefix="/sync", tags=["Synchronization"])
@@ -71,8 +70,8 @@ async def sync_pull(
         msg_stmt = msg_stmt.where(or_(*filters))
 
     msg_stmt = msg_stmt.order_by(MessageModel.server_accepted_at.asc()).limit(limit)
-    msgs = (await db.execute(msg_stmt)).scalars().all()
-    msg_dtos = [await to_message_response(db, m) for m in msgs]
+    msgs = list((await db.execute(msg_stmt)).scalars().all())
+    msg_dtos = await to_message_responses(db, msgs)
 
     alert_stmt = select(EmergencyAlertModel)
     if since is not None:
@@ -88,33 +87,8 @@ async def sync_pull(
         alert_stmt = alert_stmt.where(or_(*alert_filters))
 
     alert_stmt = alert_stmt.order_by(EmergencyAlertModel.created_at.desc()).limit(limit)
-    alerts = (await db.execute(alert_stmt)).scalars().all()
-
-    alert_dtos: list[SosResponse] = []
-    for a in alerts:
-        sender_name = (await db.execute(select(UserModel.full_name).where(UserModel.id == a.sender_id))).scalar_one_or_none()
-        alert_dtos.append(
-            SosResponse(
-                id=a.id,
-                message_id=a.message_id,
-                sender_id=a.sender_id,
-                sender_name=sender_name,
-                target_department_id=a.target_department_id,
-                target_user_id=a.target_user_id,
-                emergency_type=a.emergency_type,
-                description=a.description,
-                severity=a.severity,
-                status=a.status,
-                latitude=a.latitude,
-                longitude=a.longitude,
-                accuracy_meters=a.accuracy_meters,
-                acknowledged_by=a.acknowledged_by,
-                acknowledged_at=a.acknowledged_at,
-                resolved_at=a.resolved_at,
-                created_at=a.created_at,
-                updated_at=a.updated_at,
-            )
-        )
+    alerts = list((await db.execute(alert_stmt)).scalars().all())
+    alert_dtos = await to_sos_responses(db, alerts)
 
     return SyncPullResponse(
         messages=msg_dtos,

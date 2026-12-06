@@ -7,34 +7,14 @@ from app.core.dependencies import get_current_user
 from app.db import get_db
 from app.models.models import EmergencyAlertModel, UserModel
 from app.schemas.schemas import MessageCreateRequest, SosCreateRequest, SosResponse, SosUpdateRequest
-from app.services.messaging_service import persist_and_route_message
+from app.services.messaging_service import persist_and_route_message, to_sos_responses
 from app.websocket.connection_manager import ws_manager
 
 router = APIRouter(prefix="/sos", tags=["SOS Emergency"])
 
 
 async def _to_sos_response(db: AsyncSession, alert: EmergencyAlertModel) -> SosResponse:
-    sender_name = (await db.execute(select(UserModel.full_name).where(UserModel.id == alert.sender_id))).scalar_one_or_none()
-    return SosResponse(
-        id=alert.id,
-        message_id=alert.message_id,
-        sender_id=alert.sender_id,
-        sender_name=sender_name,
-        target_department_id=alert.target_department_id,
-        target_user_id=alert.target_user_id,
-        emergency_type=alert.emergency_type,
-        description=alert.description,
-        severity=alert.severity,
-        status=alert.status,
-        latitude=alert.latitude,
-        longitude=alert.longitude,
-        accuracy_meters=alert.accuracy_meters,
-        acknowledged_by=alert.acknowledged_by,
-        acknowledged_at=alert.acknowledged_at,
-        resolved_at=alert.resolved_at,
-        created_at=alert.created_at,
-        updated_at=alert.updated_at,
-    )
+    return (await to_sos_responses(db, [alert]))[0]
 
 
 @router.post("", response_model=SosResponse, status_code=status.HTTP_201_CREATED)
@@ -119,7 +99,7 @@ async def list_sos(
 
     stmt = stmt.order_by(EmergencyAlertModel.created_at.desc()).offset(offset).limit(limit)
     res = await db.execute(stmt)
-    return [await _to_sos_response(db, a) for a in res.scalars().all()]
+    return await to_sos_responses(db, list(res.scalars().all()))
 
 
 @router.get("/{alert_id}", response_model=SosResponse)

@@ -9,6 +9,7 @@ from app.schemas.schemas import MessageAckRequest, MessageCreateRequest, Message
 from app.services.messaging_service import (
     persist_and_route_message,
     to_message_response,
+    to_message_responses,
     user_can_access_message,
 )
 from app.websocket.connection_manager import ws_manager
@@ -63,8 +64,8 @@ async def list_messages(
 
     stmt = stmt.order_by(MessageModel.client_timestamp.asc()).offset(offset).limit(limit)
     res = await db.execute(stmt)
-    items = res.scalars().all()
-    return [await to_message_response(db, m) for m in items]
+    items = list(res.scalars().all())
+    return await to_message_responses(db, items)
 
 
 @router.get("/{message_id}", response_model=MessageResponse)
