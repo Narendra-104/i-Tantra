@@ -1,7 +1,10 @@
 import asyncio
+import os
 from collections.abc import AsyncGenerator
+from urllib.parse import urlparse
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool
 from app.config import get_settings
 
 
@@ -9,15 +12,31 @@ class Base(DeclarativeBase):
     pass
 
 
-def _make_engine(url: str) -> AsyncEngine:
+def _engine_kwargs(url: str) -> dict:
     kwargs: dict = {"echo": False, "future": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
     else:
-        kwargs["pool_pre_ping"] = True
-        kwargs["pool_size"] = 5
-        kwargs["max_overflow"] = 10
-    return create_async_engine(url, **kwargs)
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        try:
+            port = parsed.port
+        except ValueError:
+            port = None
+        if host.endswith(".pooler.supabase.com") or host == "pooler.supabase.com" or port == 6543:
+            # Required for PgBouncer / Supabase Pooler compatibility with asyncpg
+            kwargs["connect_args"] = {"statement_cache_size": 0}
+        if os.getenv("VERCEL"):
+            kwargs["poolclass"] = NullPool
+        else:
+            kwargs["pool_pre_ping"] = True
+            kwargs["pool_size"] = 5
+            kwargs["max_overflow"] = 10
+    return kwargs
+
+
+def _make_engine(url: str) -> AsyncEngine:
+    return create_async_engine(url, **_engine_kwargs(url))
 
 
 settings = get_settings()
