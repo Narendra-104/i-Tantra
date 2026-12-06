@@ -1,6 +1,20 @@
-import { getMemoryAccessToken } from './apiClient';
+import { getApiBaseUrl, getMemoryAccessToken } from './apiClient';
 
 export type WsEventHandler = (event: Record<string, unknown>) => void;
+
+function resolveWsBaseUrl(): string {
+  const envWs = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_WS_BASE_URL;
+  const apiBase = getApiBaseUrl();
+  if (apiBase.startsWith('https://')) {
+    return `${apiBase.replace(/^https:/, 'wss:')}/ws`;
+  }
+  if (apiBase.startsWith('http://')) {
+    return `${apiBase.replace(/^http:/, 'ws:')}/ws`;
+  }
+  if (envWs) return envWs;
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${window.location.host}${apiBase}/ws`;
+}
 
 export class WebSocketService {
   private ws: WebSocket | null = null;
@@ -18,9 +32,7 @@ export class WebSocketService {
   connect(): void {
     this.active = true;
     const token = getMemoryAccessToken();
-    const envWs = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_WS_BASE_URL;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const base = envWs || `${proto}//${window.location.host}/api/v1/ws`;
+    const base = resolveWsBaseUrl();
     const url = token ? `${base}?token=${encodeURIComponent(token)}` : base;
 
     try {

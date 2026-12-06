@@ -345,11 +345,11 @@ a {
 }
 
 .itantra-bottom-tab.active {
-  color: #00e676;
+  color: var(--accent);
 }
 
 .itantra-bottom-tab.sos-tab.active {
-  color: #ff3b5c;
+  color: var(--danger);
 }
 
 .itantra-menu-item {
@@ -362,14 +362,14 @@ a {
   border: none;
   border-radius: 6px;
   padding: 0.55rem 0.75rem;
-  color: #f0f6fc;
+  color: var(--text);
   font-size: 0.86rem;
   text-align: left;
   cursor: pointer;
 }
 
 .itantra-menu-item:hover {
-  background: #212631;
+  background: var(--surface-alt);
 }
 
 .itantra-modal-backdrop {
@@ -386,12 +386,12 @@ a {
 .itantra-modal {
   width: 100%;
   max-width: 440px;
-  background: #161a22;
-  border: 1px solid #30363d;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1.15rem;
-  color: #f0f6fc;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.65);
+  color: var(--text);
+  box-shadow: var(--shadow);
 }
 
 .profile-row {
@@ -399,9 +399,9 @@ a {
   justify-content: space-between;
   gap: 8px;
   padding: 4px 0;
-  border-bottom: 1px solid #212631;
+  border-bottom: 1px solid var(--border);
 }
 
 .profile-row span {
-  color: #8b949e;
+  color: var(--text-muted);
 }

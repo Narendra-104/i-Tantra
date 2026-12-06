@@ -8,6 +8,7 @@ import { LanguagePage } from '../pages/LanguagePage';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { setApiBaseUrl } from '../services/apiClient';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
 describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
@@ -115,6 +116,10 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByRole('link', { name: 'Track Me' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Chats' })).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: /Switch to light mode/i }));
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: /Switch to dark mode/i })).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
     expect(screen.getByRole('menuitem', { name: 'My Profile' })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: 'SOS History' })).toBeInTheDocument();
@@ -137,6 +142,12 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByText('SILERO VAD SPEECH SENSITIVITY')).toBeInTheDocument();
     expect(screen.getByText('Read-Back Before Sending')).toBeInTheDocument();
     expect(screen.getByText('LANGUAGE MODEL PACKS (11 LANGUAGES)')).toBeInTheDocument();
+  });
+
+  it('rejects non-HTTP(S) URLs when configuring Direct Network Connection', () => {
+    expect(() => setApiBaseUrl('javascript:alert(1)')).toThrow(/http/i);
+    expect(() => setApiBaseUrl('https://api.example.com')).not.toThrow();
+    setApiBaseUrl('');
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

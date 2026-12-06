@@ -5,8 +5,10 @@ import {
   MapPin,
   MessageSquare,
   Mic,
+  Moon,
   Phone,
   ShieldAlert,
+  Sun,
   UserCircle,
   Volume2,
   X,
@@ -18,6 +20,8 @@ import { getStrings } from '../i18n/localization';
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
     user,
+    theme,
+    toggleTheme,
     alerts,
     messages,
     notifications,
@@ -106,7 +110,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           style={{
             fontSize: '1.2rem',
             fontWeight: 700,
-            color: '#00E676',
+            color: 'var(--accent)',
             letterSpacing: '0.01em',
             whiteSpace: 'nowrap',
           }}
@@ -124,7 +128,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             style={{
               background: 'transparent',
               border: 'none',
-              color: '#00E676',
+              color: 'var(--accent)',
               cursor: 'pointer',
               padding: 6,
               display: 'inline-flex',
@@ -133,6 +137,26 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             }}
           >
             <Volume2 size={21} aria-hidden="true" />
+          </button>
+
+          {/* UI Light / Dark Mode Symbol Toggle beside Profile */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-pressed={theme === 'light'}
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--accent)',
+              cursor: 'pointer',
+              padding: 6,
+              display: 'inline-flex',
+              alignItems: 'center',
+            }}
+          >
+            {theme === 'dark' ? <Sun size={20} aria-hidden="true" /> : <Moon size={20} aria-hidden="true" />}
           </button>
 
           {/* Profile Account Dropdown Menu (matches Android MainAppScaffold) */}
@@ -145,7 +169,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: '#00E676',
+                color: 'var(--accent)',
                 cursor: 'pointer',
                 padding: 6,
                 display: 'inline-flex',
@@ -188,8 +212,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   top: '100%',
                   marginTop: 6,
                   width: 240,
-                  backgroundColor: '#161A22',
-                  border: '1px solid #30363D',
+                  backgroundColor: 'var(--surface)',
+                  border: '1px solid var(--border)',
                   borderRadius: 10,
                   boxShadow: '0 14px 36px rgba(0,0,0,0.6)',
                   padding: '0.35rem',

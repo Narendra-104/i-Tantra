@@ -39,6 +39,17 @@ export function setApiBaseUrl(url: string): void {
     }
     return;
   }
+  if (!clean.startsWith('/')) {
+    let parsed: URL;
+    try {
+      parsed = new URL(clean);
+    } catch {
+      throw new Error('Invalid backend URL format');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Backend URL must use http:// or https://');
+    }
+  }
   const normalized = clean.endsWith('/api/v1') ? clean : `${clean}/api/v1`;
   customBackendUrl = normalized;
   try {

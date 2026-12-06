@@ -112,7 +112,7 @@ export const DashboardPage: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.15rem', minHeight: 'calc(100vh - 155px)' }}>
       {/* Centered Header matching RadioScreen.kt */}
-      <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.25rem', fontWeight: 800, color: '#00E676', textTransform: 'uppercase' }}>
+      <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase' }}>
         {strings.tabRadio}
       </h1>
 
@@ -182,9 +182,9 @@ export const DashboardPage: React.FC = () => {
           placeholder='"Need assistance at building entrance."'
           style={{
             width: '100%',
-            backgroundColor: '#212631',
-            color: '#FFFFFF',
-            border: '1px solid #64748B',
+            backgroundColor: 'var(--surface-alt)',
+            color: 'var(--text)',
+            border: '1px solid var(--border)',
             borderRadius: 8,
             padding: '1rem',
             fontSize: '1rem',
