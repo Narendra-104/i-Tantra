@@ -15,13 +15,6 @@ const DEPT_OPTIONS: Array<{ id: DepartmentId | 'GLOBAL'; title: string }> = [
   { id: 'GLOBAL', title: 'All / Global Broadcast' },
 ];
 
-const QUICK_RADIO_PHRASES = [
-  'Need medical backup at entrance',
-  'Route blocked ahead',
-  'Area secure, standing by',
-  'Requesting immediate rescue',
-];
-
 export const DashboardPage: React.FC = () => {
   const {
     languageCode,
@@ -196,31 +189,6 @@ export const DashboardPage: React.FC = () => {
         </span>
       </button>
 
-      {/* Quick Radio Presets (1-tap dispatch even without microphone) */}
-      <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
-        {QUICK_RADIO_PHRASES.map((phrase) => (
-          <button
-            key={phrase}
-            type="button"
-            onClick={() => {
-              setTranscript(phrase);
-              setSendStatus('Phrase loaded. Tap PLAY or SEND.');
-            }}
-            style={{
-              backgroundColor: 'var(--surface-alt)',
-              color: 'var(--text)',
-              border: '1px solid var(--border)',
-              borderRadius: 999,
-              padding: '4px 10px',
-              fontSize: '0.72rem',
-              cursor: 'pointer',
-            }}
-          >
-            {phrase}
-          </button>
-        ))}
-      </div>
-
       {/* Transcript Box */}
       <div style={{ width: '100%' }}>
         <label htmlFor="radio-transcript" className="sr-only">
@@ -228,10 +196,10 @@ export const DashboardPage: React.FC = () => {
         </label>
         <textarea
           id="radio-transcript"
-          rows={3}
+          rows={4}
           value={transcript}
           onChange={(e) => setTranscript(e.target.value)}
-          placeholder='Tap mic to dictate or type message here...'
+          placeholder='"Need assistance at building entrance."'
           style={{
             width: '100%',
             backgroundColor: 'var(--surface-alt)',

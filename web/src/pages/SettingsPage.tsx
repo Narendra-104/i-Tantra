@@ -256,15 +256,21 @@ export const SettingsPage: React.FC = () => {
     e.preventDefault();
     const raw = manualIp.trim();
     if (!raw) return;
-    const url = raw.startsWith('http://') || raw.startsWith('https://') ? raw : `http://${raw}`;
-    setManualPeers((prev) => [...prev.filter((p) => p.id !== `manual-${raw}`), { id: `manual-${raw}`, name: `Hotspot / LAN (${raw})`, address: url }]);
+    const hasPort = raw.includes(':');
+    const url = raw.startsWith('http://') || raw.startsWith('https://')
+      ? raw
+      : `http://${hasPort ? raw : `${raw}:8765`}`;
+    setManualPeers((prev) => [
+      ...prev.filter((p) => p.id !== `manual-${raw}`),
+      { id: `manual-${raw}`, name: `Manual (${raw})`, address: raw },
+    ]);
     setManualIp('');
     try {
       const ok = await updateBackendUrl(url);
       setScanNote(
         ok
-          ? `Connected to Wi-Fi LAN / Hotspot server at ${url}`
-          : `Added ${raw}. No /api/v1/health response on ${url} — check local server port.`
+          ? `Connected to Manual (${raw}) via ${url}`
+          : `Added Manual (${raw}) to peers. Ensure target Android device is running i-Tantra-Hybrid on ${url}.`
       );
     } catch (err) {
       setScanNote(err instanceof Error ? err.message : 'Invalid IP / URL');
@@ -743,64 +749,69 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Add Manual IP + 1-Tap Android Hotspot Bridge when LAN UDP is selected */}
-      {selectedTransport === 'LAN_UDP' && (
-        <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 700 }}>
-            Connect Android Wi-Fi Hotspot / LAN Bridge
-          </div>
+      {/* Add Manual IP (Fallback if Broadcast blocked) — matches existing Android SettingsScreen.kt */}
+      <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ fontSize: '0.78rem', fontWeight: 700 }}>
+          Add Manual IP (Fallback if Broadcast blocked)
+        </div>
+        <form onSubmit={(e) => void handleAddManualIp(e)} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <input
+            aria-label="IP Address"
+            value={manualIp}
+            onChange={(e) => setManualIp(e.target.value)}
+            placeholder="IP Address (e.g. 192.168.43.1)"
+            style={{
+              flex: 1,
+              padding: '0.5rem 0.7rem',
+              borderRadius: 6,
+              border: '1px solid var(--border)',
+              backgroundColor: 'var(--surface-alt)',
+              color: 'var(--text)',
+            }}
+          />
           <button
-            type="button"
-            className="btn btn-primary"
-            style={{ minHeight: 38, fontSize: '0.78rem' }}
-            onClick={async () => {
-              const hotspotUrl = 'http://192.168.43.1:8765';
-              try {
-                const ok = await updateBackendUrl(hotspotUrl);
-                setScanNote(
-                  ok
-                    ? 'Connected directly to Android Wi-Fi Hotspot Bridge (192.168.43.1:8765)!'
-                    : 'Turn on Hotspot on the Android phone running i-Tantra-Hybrid, join its Wi-Fi, then tap Connect again (note HTTPS pages may block http:// local LAN requests unless opened over http:// or localhost).'
-                );
-              } catch (err) {
-                setScanNote(err instanceof Error ? err.message : 'Hotspot connection failed');
-              }
+            type="submit"
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-ink)',
+              border: 'none',
+              borderRadius: 6,
+              padding: '0.5rem 1rem',
+              fontWeight: 700,
+              cursor: 'pointer',
             }}
           >
-            Connect Android Hotspot (192.168.43.1:8765)
+            Add
           </button>
-          <form onSubmit={(e) => void handleAddManualIp(e)} style={{ display: 'flex', gap: 8 }}>
-            <input
-              aria-label="IP Address"
-              value={manualIp}
-              onChange={(e) => setManualIp(e.target.value)}
-              placeholder="e.g. 192.168.1.25:8765"
-              style={{
-                flex: 1,
-                padding: '0.5rem 0.7rem',
-                borderRadius: 6,
-                border: '1px solid var(--border)',
-                backgroundColor: 'var(--surface-alt)',
-                color: 'var(--text)',
-              }}
-            />
+        </form>
+        {selectedTransport === 'LAN_UDP' && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            <span>Local Hotspot Broadcast: 255.255.255.255</span>
             <button
-              type="submit"
+              type="button"
+              onClick={async () => {
+                const ok = await updateBackendUrl('http://192.168.43.1:8765');
+                setScanNote(
+                  ok
+                    ? 'Connected directly to Android Wi-Fi Hotspot (192.168.43.1:8765)!'
+                    : 'Hotspot default 192.168.43.1:8765 unreachable from this browser.'
+                );
+              }}
               style={{
-                backgroundColor: 'var(--accent)',
-                color: 'var(--accent-ink)',
-                border: 'none',
+                background: 'transparent',
+                border: '1px solid var(--accent)',
                 borderRadius: 6,
-                padding: '0 1rem',
+                padding: '2px 8px',
+                color: 'var(--accent)',
                 fontWeight: 700,
                 cursor: 'pointer',
               }}
             >
-              Add
+              Connect Hotspot (192.168.43.1)
             </button>
-          </form>
-        </div>
-      )}
+          </div>
+        )}
+      </div>
 
       {/* SILERO VAD SPEECH SENSITIVITY */}
       <div>

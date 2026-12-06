@@ -148,6 +148,8 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByText('SILERO VAD SPEECH SENSITIVITY')).toBeInTheDocument();
     expect(screen.getByText('Read-Back Before Sending')).toBeInTheDocument();
     expect(screen.getByText('LANGUAGE MODEL PACKS (11 LANGUAGES)')).toBeInTheDocument();
+    expect(screen.getByText('Add Manual IP (Fallback if Broadcast blocked)')).toBeInTheDocument();
+    expect(screen.getByLabelText('IP Address')).toBeInTheDocument();
   });
 
   it('rejects non-HTTP(S) URLs when configuring Direct Network Connection', () => {
