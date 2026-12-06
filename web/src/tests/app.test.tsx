@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProvider } from '../context/AppContext';
 import { LandingPage } from '../pages/LandingPage';
@@ -7,8 +7,8 @@ import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
-describe('i-Tantra Hybrid Web UI & Accessibility', () => {
-  it('renders landing page with semantic heading and auth links', () => {
+describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
+  it('renders landing overview page with semantic heading and auth links', () => {
     render(
       <MemoryRouter>
         <LandingPage />
@@ -19,7 +19,7 @@ describe('i-Tantra Hybrid Web UI & Accessibility', () => {
     expect(screen.getByRole('link', { name: /Create Account/i })).toBeInTheDocument();
   });
 
-  it('renders accessible login form with labeled inputs', () => {
+  it('renders iTantra Login UI matching Android LoginScreen fields and branding', () => {
     render(
       <AppProvider>
         <MemoryRouter>
@@ -27,12 +27,15 @@ describe('i-Tantra Hybrid Web UI & Accessibility', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    expect(screen.getByLabelText(/Username, Email, or Mobile Number/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Password/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
+    expect(screen.getByText('Welcome Back')).toBeInTheDocument();
+    expect(screen.getByText('Stay Safe.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Mobile Number or User ID/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Login$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Create Account/i })).toBeInTheDocument();
   });
 
-  it('renders registration form with USER and DEPARTMENT roles', () => {
+  it('renders SignUp UI with Full Name, Aadhar, Blood Group, Gender, Confirm Password, and Role toggle', () => {
     render(
       <AppProvider>
         <MemoryRouter>
@@ -40,10 +43,39 @@ describe('i-Tantra Hybrid Web UI & Accessibility', () => {
         </MemoryRouter>
       </AppProvider>
     );
-    const roleSelect = screen.getByLabelText(/Role/i);
-    expect(roleSelect).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /USER/i })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /DEPARTMENT/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Full Name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Aadhar Number/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Blood Group/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Gender/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Create Password$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^Confirm Password$/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /General User/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Department Member/i })).toBeInTheDocument();
+  });
+
+  it('falls back cleanly to Local Offline IndexedDB registration when static host returns 404', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('Not Found', { status: 404, headers: { 'content-type': 'text/html' } })
+    );
+
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <RegisterPage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    fireEvent.change(screen.getByLabelText(/Full Name/i), { target: { value: 'Narendra Test' } });
+    fireEvent.change(screen.getByLabelText(/Mobile number/i), { target: { value: '9876543210' } });
+    fireEvent.change(screen.getByLabelText(/^Create Password$/i), { target: { value: 'Secret123' } });
+    fireEvent.change(screen.getByLabelText(/^Confirm Password$/i), { target: { value: 'Secret123' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create Account/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    fetchSpy.mockRestore();
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

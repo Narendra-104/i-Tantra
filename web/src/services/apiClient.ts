@@ -9,7 +9,44 @@ import type {
   User,
 } from '../types';
 
-const API_BASE = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '/api/v1';
+const ENV_API_BASE =
+  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || '/api/v1';
+
+let customBackendUrl: string | null = null;
+
+export function getApiBaseUrl(): string {
+  if (customBackendUrl) return customBackendUrl;
+  try {
+    const saved = sessionStorage.getItem('itantra_backend_url');
+    if (saved) {
+      customBackendUrl = saved;
+      return saved;
+    }
+  } catch {
+    // ignore in non-browser
+  }
+  return ENV_API_BASE;
+}
+
+export function setApiBaseUrl(url: string): void {
+  const clean = url.trim().replace(/\/+$/, '');
+  if (!clean) {
+    customBackendUrl = null;
+    try {
+      sessionStorage.removeItem('itantra_backend_url');
+    } catch {
+      // ignore
+    }
+    return;
+  }
+  const normalized = clean.endsWith('/api/v1') ? clean : `${clean}/api/v1`;
+  customBackendUrl = normalized;
+  try {
+    sessionStorage.setItem('itantra_backend_url', normalized);
+  } catch {
+    // ignore
+  }
+}
 
 // In-memory short-lived token fallback for cross-origin/non-cookie dev; HttpOnly cookie is primary.
 let memoryAccessToken: string | null = null;
@@ -22,6 +59,17 @@ export function getMemoryAccessToken(): string | null {
   return memoryAccessToken;
 }
 
+export class ApiError extends Error {
+  status: number;
+  isBackendUnavailable: boolean;
+
+  constructor(message: string, status: number, isBackendUnavailable = false) {
+    super(message);
+    this.status = status;
+    this.isBackendUnavailable = isBackendUnavailable;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -31,21 +79,33 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers.Authorization = `Bearer ${memoryAccessToken}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${getApiBaseUrl()}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+  } catch {
+    throw new ApiError('Backend server unreachable', 0, true);
+  }
 
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
+    let isJson = false;
     try {
-      const errBody = await res.json();
-      detail = errBody.detail || detail;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const errBody = await res.json();
+        detail = errBody.detail || detail;
+        isJson = true;
+      }
     } catch {
-      // ignore
+      // ignore non-JSON 404/502 HTML responses (e.g. static Vercel host without backend)
     }
-    throw new Error(detail);
+    // A 404 on /auth/* or /health with non-JSON body means no FastAPI backend is mounted at API_BASE
+    const backendMissing = res.status === 404 && !isJson;
+    throw new ApiError(detail, res.status, backendMissing);
   }
   return (await res.json()) as T;
 }

@@ -1,14 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
   enqueuePendingLocal,
+  findAndVerifyLocalAccount,
   getAlertsLocal,
   getMessagesLocal,
   getPendingLocal,
+  hashPasswordPbkdf2,
   removePendingLocal,
   saveAlertsLocal,
+  saveLocalAccount,
   saveMessagesLocal,
 } from '../database/indexedDb';
-import { apiClient } from '../services/apiClient';
+import { ApiError, apiClient, getApiBaseUrl, setApiBaseUrl } from '../services/apiClient';
 import { wsService } from '../services/wsClient';
 import type {
   AppNotificationItem,
@@ -21,13 +24,43 @@ import type {
   User,
 } from '../types';
 
+const DEFAULT_DEPARTMENTS: Department[] = [
+  { id: 'NDRF', display_name: 'NDRF Search & Rescue', description: 'National Disaster Response Force' },
+  { id: 'MEDICAL', display_name: 'Medical Response', description: 'Emergency Medical & Ambulance Services' },
+  { id: 'FIRE', display_name: 'Fire & Disaster', description: 'Fire Brigade & Hazard Containment' },
+  { id: 'POLICE', display_name: 'Police', description: 'Law Enforcement & Citizen Safety' },
+  { id: 'RAILWAY', display_name: 'Railway Commission', description: 'Railway Emergency & Accident Relief' },
+  { id: 'CIVIL', display_name: 'Civil Defence', description: 'Civil Defence & Community Evacuation' },
+];
+
+export interface ExtendedRegisterInput {
+  username: string;
+  full_name: string;
+  password: string;
+  aadhar?: string;
+  email?: string;
+  mobile_number?: string;
+  address?: string;
+  birth_date?: string;
+  blood_group?: string;
+  gender?: string;
+  role: 'USER' | 'DEPARTMENT';
+  department_id?: DepartmentId | null;
+}
+
 interface AppContextValue {
   user: User | null;
   authChecked: boolean;
   isOnline: boolean;
+  backendReachable: boolean;
+  isLocalOfflineSession: boolean;
+  backendUrl: string;
+  updateBackendUrl: (url: string) => Promise<boolean>;
   wsConnected: boolean;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+  languageCode: string;
+  setLanguageCode: (code: string) => void;
   departments: Department[];
   users: User[];
   onlineUserIds: Set<string>;
@@ -36,8 +69,8 @@ interface AppContextValue {
   notifications: AppNotificationItem[];
   pendingCount: number;
   announcement: string;
-  login: (identifier: string, password: string) => Promise<void>;
-  register: (payload: Parameters<typeof apiClient.register>[0]) => Promise<void>;
+  login: (identifier: string, password: string) => Promise<{ mode: 'cloud' | 'local' }>;
+  register: (payload: ExtendedRegisterInput) => Promise<{ mode: 'cloud' | 'local' }>;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
   sendHybridMessage: (params: {
@@ -64,9 +97,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<User | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [backendReachable, setBackendReachable] = useState(false);
+  const [isLocalOfflineSession, setIsLocalOfflineSession] = useState(false);
+  const [backendUrl, setBackendUrlState] = useState(getApiBaseUrl());
   const [wsConnected, setWsConnected] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [departments, setDepartments] = useState<Department[]>([]);
+  const [languageCode, setLanguageCode] = useState('en');
+  const [departments, setDepartments] = useState<Department[]>(DEFAULT_DEPARTMENTS);
   const [users, setUsers] = useState<User[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [messages, setMessages] = useState<Message[]>([]);
@@ -83,6 +120,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
+  const checkBackendHealth = useCallback(async (): Promise<boolean> => {
+    try {
+      const h = await apiClient.health();
+      const ok = h.status === 'ok' || h.status === 'degraded';
+      setBackendReachable(ok);
+      return ok;
+    } catch {
+      setBackendReachable(false);
+      return false;
+    }
+  }, []);
+
+  const updateBackendUrl = useCallback(
+    async (url: string): Promise<boolean> => {
+      setApiBaseUrl(url);
+      setBackendUrlState(getApiBaseUrl());
+      return checkBackendHealth();
+    },
+    [checkBackendHealth]
+  );
+
   const refreshPendingCount = useCallback(async () => {
     const pending = await getPendingLocal();
     setPendingCount(pending.length);
@@ -94,7 +152,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (localAlerts.length > 0) setAlerts(localAlerts);
     await refreshPendingCount();
 
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || isLocalOfflineSession) return;
     try {
       const [depts, userList, pullData, notifs] = await Promise.all([
         apiClient.listDepartments(),
@@ -102,21 +160,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         apiClient.syncPull(),
         apiClient.listNotifications(),
       ]);
-      setDepartments(depts);
+      if (depts.length > 0) setDepartments(depts);
       setUsers(userList);
-      const online = new Set(userList.filter((u) => u.is_online).map((u) => u.id));
-      setOnlineUserIds(online);
+      setOnlineUserIds(new Set(userList.filter((u) => u.is_online).map((u) => u.id)));
       setMessages(pullData.messages);
       setAlerts(pullData.alerts);
       setNotifications(notifs);
       await Promise.all([saveMessagesLocal(pullData.messages), saveAlertsLocal(pullData.alerts)]);
+      setBackendReachable(true);
     } catch {
       // keep cached IndexedDB view when offline or unauthenticated
     }
-  }, [refreshPendingCount]);
+  }, [isLocalOfflineSession, refreshPendingCount]);
 
   const syncNow = useCallback(async () => {
-    if (!navigator.onLine || !user) return;
+    if (!navigator.onLine || !user || isLocalOfflineSession) return;
     const pending = await getPendingLocal();
     if (pending.length > 0) {
       const res = await apiClient.syncPush(pending);
@@ -126,31 +184,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAnnouncement(`Synchronized ${res.accepted.length} queued message(s)`);
     }
     await refreshData();
-  }, [refreshData, user]);
+  }, [isLocalOfflineSession, refreshData, user]);
 
-  // Initial session restore via HttpOnly cookie or refresh
   useEffect(() => {
     (async () => {
-      try {
-        const me = await apiClient.me();
-        setUser(me);
-      } catch {
+      const healthy = await checkBackendHealth();
+      if (healthy) {
         try {
-          const refreshed = await apiClient.refresh();
-          setUser(refreshed.user);
+          const me = await apiClient.me();
+          setUser(me);
+          setIsLocalOfflineSession(false);
         } catch {
-          setUser(null);
+          try {
+            const refreshed = await apiClient.refresh();
+            setUser(refreshed.user);
+            setIsLocalOfflineSession(false);
+          } catch {
+            setUser(null);
+          }
         }
-      } finally {
-        setAuthChecked(true);
       }
+      setAuthChecked(true);
     })();
-  }, []);
+  }, [checkBackendHealth]);
 
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      setAnnouncement('Internet connectivity restored. Synchronizing pending messages.');
+      setAnnouncement('Internet connectivity restored.');
+      void checkBackendHealth();
       void syncNow();
     };
     const onOffline = () => {
@@ -164,10 +226,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
     };
-  }, [syncNow]);
+  }, [checkBackendHealth, syncNow]);
 
   useEffect(() => {
-    if (!user) {
+    if (!user || isLocalOfflineSession || !backendReachable) {
       wsService.disconnect();
       setWsConnected(false);
       return;
@@ -221,32 +283,119 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void saveAlertsLocal(next);
           return next;
         });
-        if (name === 'sos.created') {
-          setAnnouncement(`CRITICAL SOS ALERT: ${alertObj.description}`);
-        }
       }
     });
     return () => {
       unsub();
       wsService.disconnect();
     };
-  }, [refreshData, syncNow, user]);
+  }, [backendReachable, isLocalOfflineSession, refreshData, syncNow, user]);
 
-  const login = useCallback(async (identifier: string, password: string) => {
-    const res = await apiClient.login(identifier, password);
-    setUser(res.user);
+  const register = useCallback(async (payload: ExtendedRegisterInput): Promise<{ mode: 'cloud' | 'local' }> => {
+    // Always store salted PBKDF2 local account copy in IndexedDB (matches Android offline-first auth)
+    const { saltB64, hashB64 } = await hashPasswordPbkdf2(payload.password);
+    const localId = `IT-${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+
+    try {
+      const res = await apiClient.register(payload);
+      await saveLocalAccount({
+        id: res.user.id,
+        username: res.user.username,
+        full_name: res.user.full_name,
+        aadhar: payload.aadhar || '',
+        email: payload.email || '',
+        mobile_number: payload.mobile_number || '',
+        address: payload.address || '',
+        birth_date: payload.birth_date || '',
+        blood_group: payload.blood_group || 'Unknown',
+        gender: payload.gender || '',
+        role: payload.role,
+        department_id: payload.department_id || null,
+        password_salt_b64: saltB64,
+        password_hash_b64: hashB64,
+        created_at: new Date().toISOString(),
+      });
+      setUser(res.user);
+      setBackendReachable(true);
+      setIsLocalOfflineSession(false);
+      return { mode: 'cloud' };
+    } catch (err) {
+      // If backend server is missing (404 static host / network unreachable), use Offline Local Mode cleanly
+      if (err instanceof ApiError && (err.isBackendUnavailable || err.status === 0 || err.status === 404)) {
+        await saveLocalAccount({
+          id: localId,
+          username: payload.username,
+          full_name: payload.full_name,
+          aadhar: payload.aadhar || '',
+          email: payload.email || '',
+          mobile_number: payload.mobile_number || '',
+          address: payload.address || '',
+          birth_date: payload.birth_date || '',
+          blood_group: payload.blood_group || 'Unknown',
+          gender: payload.gender || '',
+          role: payload.role,
+          department_id: payload.role === 'DEPARTMENT' ? payload.department_id || 'NDRF' : null,
+          password_salt_b64: saltB64,
+          password_hash_b64: hashB64,
+          created_at: new Date().toISOString(),
+        });
+        setUser({
+          id: localId,
+          username: payload.username,
+          full_name: payload.full_name,
+          email: payload.email || null,
+          mobile_number: payload.mobile_number || null,
+          role: payload.role,
+          department_id: payload.role === 'DEPARTMENT' ? payload.department_id || 'NDRF' : null,
+          blood_group: payload.blood_group || 'Unknown',
+          gender: payload.gender || '',
+          address: payload.address || '',
+          is_active: true,
+          is_admin: false,
+          is_online: false,
+        });
+        setBackendReachable(false);
+        setIsLocalOfflineSession(true);
+        setAnnouncement('Backend not reachable; account created in Local Offline IndexedDB Mode.');
+        return { mode: 'local' };
+      }
+      throw err;
+    }
   }, []);
 
-  const register = useCallback(async (payload: Parameters<typeof apiClient.register>[0]) => {
-    const res = await apiClient.register(payload);
-    setUser(res.user);
+  const login = useCallback(async (identifier: string, password: string): Promise<{ mode: 'cloud' | 'local' }> => {
+    try {
+      const res = await apiClient.login(identifier, password);
+      setUser(res.user);
+      setBackendReachable(true);
+      setIsLocalOfflineSession(false);
+      return { mode: 'cloud' };
+    } catch (err) {
+      if (err instanceof ApiError && (err.isBackendUnavailable || err.status === 0 || err.status === 404)) {
+        const localUser = await findAndVerifyLocalAccount(identifier, password);
+        if (localUser) {
+          setUser(localUser);
+          setBackendReachable(false);
+          setIsLocalOfflineSession(true);
+          setAnnouncement('Signed in via Local Offline IndexedDB Mode.');
+          return { mode: 'local' };
+        }
+        throw new Error(
+          'Backend API not reachable at this host (404). Tap "Create Account" to register locally in offline mode, or configure your FastAPI Backend URL.'
+        );
+      }
+      throw err;
+    }
   }, []);
 
   const logout = useCallback(async () => {
-    await apiClient.logout();
+    if (!isLocalOfflineSession) {
+      await apiClient.logout();
+    }
     wsService.disconnect();
     setUser(null);
-  }, []);
+    setIsLocalOfflineSession(false);
+  }, [isLocalOfflineSession]);
 
   const sendHybridMessage = useCallback(
     async (params: {
@@ -270,7 +419,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         message_type: params.priority === 'SOS' ? 'SOS' : 'DATA',
         content: trimmed,
         priority: params.priority || 'NORMAL',
-        language: params.language || 'en',
+        language: params.language || languageCode,
         client_timestamp: nowIso,
         latitude: params.location?.latitude ?? null,
         longitude: params.location?.longitude ?? null,
@@ -304,10 +453,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
 
-      if (!navigator.onLine) {
+      if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {
         await enqueuePendingLocal(pending);
         await refreshPendingCount();
-        setAnnouncement('Offline: message saved locally and queued for sync');
+        setAnnouncement('Saved locally in IndexedDB queue (no active backend connection).');
         return;
       }
 
@@ -324,10 +473,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         await enqueuePendingLocal(pending);
         await refreshPendingCount();
-        setAnnouncement('Server unreachable: message queued in IndexedDB');
       }
     },
-    [refreshPendingCount, user]
+    [backendReachable, isLocalOfflineSession, languageCode, refreshPendingCount, user]
   );
 
   const triggerSos = useCallback(
@@ -338,7 +486,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       location?: { latitude: number; longitude: number; accuracy_meters?: number } | null;
     }) => {
       if (!user) throw new Error('Login required');
-      if (!navigator.onLine) {
+      if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {
+        const localAlert: SosAlert = {
+          id: crypto.randomUUID(),
+          sender_id: user.id,
+          sender_name: user.full_name,
+          target_department_id: params.target_department_id ?? 'NDRF',
+          emergency_type: params.emergency_type,
+          description: params.description,
+          severity: 'CRITICAL',
+          status: 'ACTIVE',
+          latitude: params.location?.latitude ?? null,
+          longitude: params.location?.longitude ?? null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        setAlerts((prev) => {
+          const next = [localAlert, ...prev];
+          void saveAlertsLocal(next);
+          return next;
+        });
         await sendHybridMessage({
           content: `[${params.emergency_type}] ${params.description}`,
           department_id: params.target_department_id ?? 'NDRF',
@@ -358,13 +525,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       await refreshData();
     },
-    [refreshData, sendHybridMessage, user]
+    [backendReachable, isLocalOfflineSession, refreshData, sendHybridMessage, user]
   );
 
-  const updateSosStatus = useCallback(async (alertId: string, status: SosAlert['status']) => {
-    const updated = await apiClient.updateSosStatus(alertId, status);
-    setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
-  }, []);
+  const updateSosStatus = useCallback(
+    async (alertId: string, status: SosAlert['status']) => {
+      if (isLocalOfflineSession || !backendReachable) {
+        setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, status } : a)));
+        return;
+      }
+      const updated = await apiClient.updateSosStatus(alertId, status);
+      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+    },
+    [backendReachable, isLocalOfflineSession]
+  );
 
   return (
     <AppContext.Provider
@@ -372,9 +546,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         user,
         authChecked,
         isOnline,
+        backendReachable,
+        isLocalOfflineSession,
+        backendUrl,
+        updateBackendUrl,
         wsConnected,
         theme,
         toggleTheme,
+        languageCode,
+        setLanguageCode,
         departments,
         users,
         onlineUserIds,

@@ -20,7 +20,19 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, isOnline, wsConnected, pendingCount, theme, toggleTheme, syncNow, logout, announcement } = useApp();
+  const {
+    user,
+    isOnline,
+    backendReachable,
+    isLocalOfflineSession,
+    wsConnected,
+    pendingCount,
+    theme,
+    toggleTheme,
+    syncNow,
+    logout,
+    announcement,
+  } = useApp();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -104,12 +116,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.5rem' }}>
-            <span className={`badge ${isOnline ? 'badge-ok' : 'badge-warn'}`}>
-              {isOnline ? <Wifi size={14} aria-hidden="true" /> : <WifiOff size={14} aria-hidden="true" />}
-              {isOnline ? 'Internet Online' : 'Offline Mode'}
+            <span className={`badge ${isOnline && backendReachable && !isLocalOfflineSession ? 'badge-ok' : 'badge-warn'}`}>
+              {isOnline && backendReachable && !isLocalOfflineSession ? (
+                <Wifi size={14} aria-hidden="true" />
+              ) : (
+                <WifiOff size={14} aria-hidden="true" />
+              )}
+              {isLocalOfflineSession || !backendReachable
+                ? 'Local Offline Mode'
+                : isOnline
+                ? 'Backend Online'
+                : 'Offline Mode'}
             </span>
             <span className={`badge ${wsConnected ? 'badge-ok' : 'badge-info'}`}>
-              {wsConnected ? 'WS Live' : 'WS Reconnecting'}
+              {wsConnected ? 'WS Live' : isLocalOfflineSession ? 'Local IndexedDB' : 'WS Reconnecting'}
             </span>
             {pendingCount > 0 && (
               <button type="button" className="btn btn-secondary" onClick={() => void syncNow()}>

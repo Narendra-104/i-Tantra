@@ -28,9 +28,22 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   return <Layout>{children}</Layout>;
 };
 
+const RootRedirect: React.FC = () => {
+  const { user, authChecked } = useApp();
+  if (!authChecked) {
+    return (
+      <div style={{ padding: '3rem', textAlign: 'center' }} role="status">
+        Loading i-Tantra...
+      </div>
+    );
+  }
+  return <Navigate to={user ? '/dashboard' : '/login'} replace />;
+};
+
 export const AppRoutes: React.FC = () => (
   <Routes>
-    <Route path="/" element={<LandingPage />} />
+    <Route path="/" element={<RootRedirect />} />
+    <Route path="/overview" element={<LandingPage />} />
     <Route path="/login" element={<LoginPage />} />
     <Route path="/register" element={<RegisterPage />} />
     <Route
