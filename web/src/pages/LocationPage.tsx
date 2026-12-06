@@ -460,7 +460,7 @@ export const LocationPage: React.FC = () => {
                 <li
                   key={peer.id}
                   style={{
-                    backgroundColor: '#161A22',
+                    backgroundColor: 'var(--surface-alt)',
                     borderRadius: 8,
                     padding: '10px 12px',
                     display: 'flex',
@@ -469,14 +469,14 @@ export const LocationPage: React.FC = () => {
                   }}
                 >
                   <div>
-                    <div style={{ fontWeight: 700, color: peer.is_emergency ? '#FF3B5C' : '#00E676', fontSize: '0.86rem' }}>
+                    <div style={{ fontWeight: 700, color: peer.is_emergency ? 'var(--danger)' : 'var(--accent)', fontSize: '0.86rem' }}>
                       {isSelf ? `${user?.full_name || 'My Device'} (Self)` : peer.user_id}
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: '#CBD5E1' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
                       {peer.latitude.toFixed(5)}, {peer.longitude.toFixed(5)}
                     </div>
                   </div>
-                  <div style={{ textAlign: 'right', fontSize: '0.78rem', color: '#8B949E' }}>
+                  <div style={{ textAlign: 'right', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                     {isSelf ? 'Center' : dist !== null ? `${dist}m away` : 'Live'}
                     <div>{new Date(peer.recorded_at).toLocaleTimeString()}</div>
                   </div>

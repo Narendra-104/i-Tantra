@@ -84,3 +84,47 @@ async def test_rate_limiter_returns_429_json(client, monkeypatch):
     assert r2.status_code == 200
     assert r3.status_code == 429
     assert "Rate limit" in r3.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_security_headers_and_refresh_reuse_revocation(client):
+    reg = await client.post(
+        "/api/v1/auth/register",
+        headers={"x-forwarded-for": "203.0.113.77"},
+        json={
+            "username": "sec_alice",
+            "full_name": "Security Alice",
+            "password": "Password123!",
+            "role": "USER",
+            "platform": "WEB",
+        },
+    )
+    assert reg.status_code == 201
+    assert reg.headers.get("x-content-type-options") == "nosniff"
+    assert reg.headers.get("x-frame-options") == "DENY"
+    assert reg.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+    assert reg.headers.get("cache-control") == "no-store"
+
+    first_refresh = reg.json()["refresh_token"]
+    ref1 = await client.post(
+        "/api/v1/auth/refresh",
+        headers={"x-forwarded-for": "203.0.113.77"},
+        json={"refresh_token": first_refresh},
+    )
+    assert ref1.status_code == 200
+    second_refresh = ref1.json()["refresh_token"]
+
+    # Replaying revoked first_refresh triggers full token-chain revocation
+    replay = await client.post(
+        "/api/v1/auth/refresh",
+        headers={"x-forwarded-for": "203.0.113.77"},
+        json={"refresh_token": first_refresh},
+    )
+    assert replay.status_code == 401
+
+    after_reuse = await client.post(
+        "/api/v1/auth/refresh",
+        headers={"x-forwarded-for": "203.0.113.77"},
+        json={"refresh_token": second_refresh},
+    )
+    assert after_reuse.status_code == 401

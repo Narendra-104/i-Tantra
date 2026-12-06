@@ -72,10 +72,10 @@ export const DepartmentDashboardPage: React.FC = () => {
           }}
         >
           <div>
-            <div style={{ color: '#FF3B5C', fontWeight: 800, fontSize: '0.84rem' }}>
+            <div style={{ color: 'var(--danger)', fontWeight: 800, fontSize: '0.84rem' }}>
               🚨 EMERGENCY ALARM ACTIVE ({activeSosAlerts.length})
             </div>
-            <div style={{ fontSize: '0.74rem', color: '#FFFFFF' }}>High priority SOS awaiting acknowledgment</div>
+            <div style={{ fontSize: '0.74rem', color: 'var(--text)' }}>High priority SOS awaiting acknowledgment</div>
           </div>
           <button type="button" className="btn btn-danger" onClick={() => void silenceSosAlarm()}>
             SILENCE
@@ -95,13 +95,14 @@ export const DepartmentDashboardPage: React.FC = () => {
               <button
                 key={dept}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedFilter(dept)}
                 style={{
                   padding: '6px 12px',
                   borderRadius: 8,
-                  border: 'none',
-                  backgroundColor: isSelected ? '#00E676' : '#212631',
-                  color: isSelected ? '#161A22' : '#FFFFFF',
+                  border: '1px solid var(--border)',
+                  backgroundColor: isSelected ? 'var(--accent)' : 'var(--surface-alt)',
+                  color: isSelected ? 'var(--accent-ink)' : 'var(--text)',
                   fontSize: '0.76rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -118,16 +119,16 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* Active SOS Requests */}
       {deptAlerts.length > 0 && (
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h2 style={{ margin: 0, fontSize: '0.95rem', color: '#FF3B5C' }}>SOS Emergency Queue ({deptAlerts.length})</h2>
+          <h2 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--danger)' }}>SOS Emergency Queue ({deptAlerts.length})</h2>
           {deptAlerts.map((alert) => (
-            <div key={alert.id} style={{ backgroundColor: '#212631', borderRadius: 8, padding: 10 }}>
+            <div key={alert.id} style={{ backgroundColor: 'var(--surface-alt)', borderRadius: 8, padding: 10 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                <strong style={{ color: '#FFFFFF' }}>
+                <strong style={{ color: 'var(--text)' }}>
                   {alert.emergency_type} • {alert.target_department_id || alert.target_user_id || 'ALL'}
                 </strong>
                 <span className="badge badge-danger">{alert.status}</span>
               </div>
-              <p style={{ margin: '4px 0', fontSize: '0.84rem', color: '#E2E8F0' }}>{alert.description}</p>
+              <p style={{ margin: '4px 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>{alert.description}</p>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                 <button
                   type="button"
@@ -180,10 +181,10 @@ export const DepartmentDashboardPage: React.FC = () => {
             <div
               key={msg.idempotency_key}
               style={{
-                backgroundColor: '#212631',
+                backgroundColor: 'var(--surface-alt)',
                 borderRadius: 8,
                 padding: 10,
-                border: replyTargetId === msg.sender_id ? '1px solid #00E676' : '1px solid transparent',
+                border: replyTargetId === msg.sender_id ? '1px solid var(--accent)' : '1px solid transparent',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -200,7 +201,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                     gap: 6,
                     fontWeight: 700,
                     fontSize: '0.84rem',
-                    color: '#00E676',
+                    color: 'var(--accent)',
                     cursor: 'pointer',
                   }}
                 >
@@ -212,7 +213,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   <DeliveryBadge status={msg.status} />
                 </div>
               </div>
-              <div style={{ fontSize: '0.88rem', color: '#FFFFFF', marginTop: 4 }}>{msg.content}</div>
+              <div style={{ fontSize: '0.88rem', color: 'var(--text)', marginTop: 4 }}>{msg.content}</div>
             </div>
           ))
         )}

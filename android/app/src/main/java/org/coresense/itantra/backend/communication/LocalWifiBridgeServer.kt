@@ -93,6 +93,7 @@ class LocalWifiBridgeServer(
 
     private fun handleClient(socket: Socket) {
         socket.use { s ->
+            s.soTimeout = 5000
             val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val out = s.getOutputStream()
 
@@ -103,7 +104,7 @@ class LocalWifiBridgeServer(
             val path = parts[1].substringBefore("?")
 
             var contentLength = 0
-            var originHeader = "*"
+            var originHeader = ""
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isBlank()) break
@@ -112,17 +113,23 @@ class LocalWifiBridgeServer(
                     val key = line.substring(0, colon).trim().lowercase()
                     val value = line.substring(colon + 1).trim()
                     if (key == "content-length") contentLength = value.toIntOrNull() ?: 0
-                    if (key == "origin") originHeader = value
+                    if (key == "origin") originHeader = value.replace("\r", "").replace("\n", "")
                 }
             }
+            val allowedOrigin = resolveAllowedOrigin(originHeader)
 
             if (method == "OPTIONS") {
-                writeResponse(out, 204, "", originHeader)
+                writeResponse(out, 204, "", allowedOrigin)
+                return
+            }
+
+            if (contentLength > 65536) {
+                writeResponse(out, 413, """{"detail":"Payload too large"}""", allowedOrigin)
                 return
             }
 
             val body = if (contentLength > 0) {
-                val chars = CharArray(contentLength.coerceAtMost(65536))
+                val chars = CharArray(contentLength)
                 var read = 0
                 while (read < chars.size) {
                     val n = reader.read(chars, read, chars.size - read)
@@ -134,136 +141,156 @@ class LocalWifiBridgeServer(
                 ""
             }
 
-            when {
-                path == "/api/v1/health" -> {
-                    val resp = JSONObject().apply {
-                        put("status", "ok")
-                        put("service", "i-Tantra Android Wi-Fi Hotspot Bridge")
-                        put("online_ws_users", 1)
-                        put("ai_provider", "offline-android")
-                    }.toString()
-                    writeResponse(out, 200, resp, originHeader)
-                }
-
-                path == "/api/v1/departments" -> {
-                    val arr = JSONArray().apply {
-                        listOf(
-                            "NDRF" to "NDRF Search & Rescue",
-                            "MEDICAL" to "Medical Response",
-                            "FIRE" to "Fire & Disaster",
-                            "POLICE" to "Police",
-                            "RAILWAY" to "Railway Commission",
-                            "CIVIL" to "Civil Defence"
-                        ).forEach { (id, title) ->
-                            put(JSONObject().apply {
-                                put("id", id)
-                                put("display_name", title)
-                                put("description", title)
-                            })
-                        }
+            try {
+                when {
+                    path == "/api/v1/health" -> {
+                        val resp = JSONObject().apply {
+                            put("status", "ok")
+                            put("service", "i-Tantra Android Wi-Fi Hotspot Bridge")
+                            put("online_ws_users", 1)
+                            put("ai_provider", "offline-android")
+                        }.toString()
+                        writeResponse(out, 200, resp, allowedOrigin)
                     }
-                    writeResponse(out, 200, arr.toString(), originHeader)
-                }
 
-                path == "/api/v1/users" || path == "/api/v1/notifications" -> {
-                    writeResponse(out, 200, "[]", originHeader)
-                }
-
-                path == "/api/v1/sync/pull" -> {
-                    val resp = JSONObject().apply {
-                        put("messages", JSONArray(recentMessages))
-                        put("alerts", JSONArray(recentAlerts))
-                        put("server_time", java.time.Instant.now().toString())
-                    }.toString()
-                    writeResponse(out, 200, resp, originHeader)
-                }
-
-                path == "/api/v1/messages" && method == "GET" -> {
-                    writeResponse(out, 200, JSONArray(recentMessages).toString(), originHeader)
-                }
-
-                path == "/api/v1/messages" && method == "POST" -> {
-                    val json = JSONObject(body.ifBlank { "{}" })
-                    val content = json.optString("content", "").trim()
-                    if (content.isNotBlank()) {
-                        val prio = when (json.optString("priority", "NORMAL").uppercase()) {
-                            "SOS" -> PacketPriority.SOS
-                            "URGENT" -> PacketPriority.URGENT
-                            else -> PacketPriority.NORMAL
+                    path == "/api/v1/departments" -> {
+                        val arr = JSONArray().apply {
+                            listOf(
+                                "NDRF" to "NDRF Search & Rescue",
+                                "MEDICAL" to "Medical Response",
+                                "FIRE" to "Fire & Disaster",
+                                "POLICE" to "Police",
+                                "RAILWAY" to "Railway Commission",
+                                "CIVIL" to "Civil Defence"
+                            ).forEach { (id, title) ->
+                                put(JSONObject().apply {
+                                    put("id", id)
+                                    put("display_name", title)
+                                    put("description", title)
+                                })
+                            }
                         }
-                        val dept = json.optString("department_id", "").ifBlank { null }
-                        val pkt = Packet(
-                            msgId = System.currentTimeMillis(),
-                            senderId = "WiFi-Web-Peer",
-                            receiverId = json.optString("receiver_id", "").ifBlank { null },
-                            departmentId = dept,
-                            seq = 0,
-                            lang = Language.fromCode(json.optString("language", "en")),
-                            priority = prio,
-                            text = content,
-                            timestamp = System.currentTimeMillis(),
-                            type = if (prio == PacketPriority.SOS) PacketType.SOS else PacketType.DATA
-                        )
-                        recordLocalPacket(pkt)
-                        scope.launch { _incomingPackets.emit(pkt) }
+                        writeResponse(out, 200, arr.toString(), allowedOrigin)
                     }
-                    val saved = recentMessages.lastOrNull()?.toString() ?: "{}"
-                    writeResponse(out, 200, saved, originHeader)
-                }
 
-                path == "/api/v1/sync/push" && method == "POST" -> {
-                    val json = JSONObject(body.ifBlank { "{}" })
-                    val arr = json.optJSONArray("messages") ?: JSONArray()
-                    val accepted = JSONArray()
-                    for (i in 0 until arr.length()) {
-                        val item = arr.optJSONObject(i) ?: continue
-                        val content = item.optString("content", "").trim()
-                        val idem = item.optString("idempotency_key", "${System.currentTimeMillis()}-$i")
+                    path == "/api/v1/users" || path == "/api/v1/notifications" -> {
+                        writeResponse(out, 200, "[]", allowedOrigin)
+                    }
+
+                    path == "/api/v1/sync/pull" -> {
+                        val resp = JSONObject().apply {
+                            put("messages", JSONArray(recentMessages))
+                            put("alerts", JSONArray(recentAlerts))
+                            put("server_time", java.time.Instant.now().toString())
+                        }.toString()
+                        writeResponse(out, 200, resp, allowedOrigin)
+                    }
+
+                    path == "/api/v1/messages" && method == "GET" -> {
+                        writeResponse(out, 200, JSONArray(recentMessages).toString(), allowedOrigin)
+                    }
+
+                    path == "/api/v1/messages" && method == "POST" -> {
+                        val json = JSONObject(body.ifBlank { "{}" })
+                        val content = json.optString("content", "").trim()
                         if (content.isNotBlank()) {
+                            val prio = when (json.optString("priority", "NORMAL").uppercase()) {
+                                "SOS" -> PacketPriority.SOS
+                                "URGENT" -> PacketPriority.URGENT
+                                else -> PacketPriority.NORMAL
+                            }
+                            val dept = json.optString("department_id", "").ifBlank { null }
                             val pkt = Packet(
-                                msgId = System.currentTimeMillis() + i,
+                                msgId = System.currentTimeMillis(),
                                 senderId = "WiFi-Web-Peer",
-                                departmentId = item.optString("department_id", "").ifBlank { null },
+                                receiverId = json.optString("receiver_id", "").ifBlank { null },
+                                departmentId = dept,
                                 seq = 0,
-                                lang = Language.fromCode(item.optString("language", "en")),
-                                priority = PacketPriority.NORMAL,
-                                text = content,
+                                lang = Language.fromCode(json.optString("language", "en")),
+                                priority = prio,
+                                text = content.take(4096),
                                 timestamp = System.currentTimeMillis(),
-                                type = PacketType.DATA
+                                type = if (prio == PacketPriority.SOS) PacketType.SOS else PacketType.DATA
                             )
                             recordLocalPacket(pkt)
                             scope.launch { _incomingPackets.emit(pkt) }
                         }
-                        accepted.put(JSONObject().apply {
-                            put("idempotency_key", idem)
-                            put("message_id", idem)
-                            put("status", "ACCEPTED")
-                            put("duplicate", false)
-                        })
+                        val saved = recentMessages.lastOrNull()?.toString() ?: "{}"
+                        writeResponse(out, 200, saved, allowedOrigin)
                     }
-                    writeResponse(out, 200, JSONObject().put("accepted", accepted).toString(), originHeader)
-                }
 
-                else -> {
-                    writeResponse(out, 404, """{"detail":"Not found"}""", originHeader)
+                    path == "/api/v1/sync/push" && method == "POST" -> {
+                        val json = JSONObject(body.ifBlank { "{}" })
+                        val arr = json.optJSONArray("messages") ?: JSONArray()
+                        val accepted = JSONArray()
+                        for (i in 0 until arr.length().coerceAtMost(100)) {
+                            val item = arr.optJSONObject(i) ?: continue
+                            val content = item.optString("content", "").trim()
+                            val idem = item.optString("idempotency_key", "${System.currentTimeMillis()}-$i")
+                            if (content.isNotBlank()) {
+                                val pkt = Packet(
+                                    msgId = System.currentTimeMillis() + i,
+                                    senderId = "WiFi-Web-Peer",
+                                    departmentId = item.optString("department_id", "").ifBlank { null },
+                                    seq = 0,
+                                    lang = Language.fromCode(item.optString("language", "en")),
+                                    priority = PacketPriority.NORMAL,
+                                    text = content.take(4096),
+                                    timestamp = System.currentTimeMillis(),
+                                    type = PacketType.DATA
+                                )
+                                recordLocalPacket(pkt)
+                                scope.launch { _incomingPackets.emit(pkt) }
+                            }
+                            accepted.put(JSONObject().apply {
+                                put("idempotency_key", idem)
+                                put("message_id", idem)
+                                put("status", "ACCEPTED")
+                                put("duplicate", false)
+                            })
+                        }
+                        writeResponse(out, 200, JSONObject().put("accepted", accepted).toString(), allowedOrigin)
+                    }
+
+                    else -> {
+                        writeResponse(out, 404, """{"detail":"Not found"}""", allowedOrigin)
+                    }
                 }
+            } catch (_: org.json.JSONException) {
+                writeResponse(out, 400, """{"detail":"Invalid JSON payload"}""", allowedOrigin)
             }
         }
     }
 
-    private fun writeResponse(out: OutputStream, status: Int, body: String, origin: String) {
+    private fun resolveAllowedOrigin(origin: String): String? {
+        if (origin.isBlank()) return null
+        val lower = origin.lowercase()
+        val allowed = lower.startsWith("http://localhost") ||
+            lower.startsWith("http://127.0.0.1") ||
+            lower.startsWith("http://192.168.") ||
+            lower.startsWith("http://10.") ||
+            lower.startsWith("https://") && lower.endsWith(".vercel.app")
+        return if (allowed) origin else null
+    }
+
+    private fun writeResponse(out: OutputStream, status: Int, body: String, origin: String?) {
         val statusText = when (status) {
             200 -> "OK"
             204 -> "No Content"
+            400 -> "Bad Request"
+            413 -> "Payload Too Large"
             else -> "Not Found"
         }
         val bytes = body.toByteArray(Charsets.UTF_8)
         val headers = buildString {
             append("HTTP/1.1 $status $statusText\r\n")
-            append("Access-Control-Allow-Origin: $origin\r\n")
-            append("Access-Control-Allow-Credentials: true\r\n")
+            if (origin != null) {
+                append("Access-Control-Allow-Origin: $origin\r\n")
+                append("Access-Control-Allow-Credentials: true\r\n")
+            }
             append("Access-Control-Allow-Methods: GET, POST, PATCH, OPTIONS\r\n")
             append("Access-Control-Allow-Headers: Authorization, Content-Type\r\n")
+            append("X-Content-Type-Options: nosniff\r\n")
             append("Content-Type: application/json\r\n")
             append("Content-Length: ${bytes.size}\r\n")
             append("Connection: close\r\n\r\n")

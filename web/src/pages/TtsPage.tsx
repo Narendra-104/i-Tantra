@@ -43,14 +43,14 @@ export const TtsPage: React.FC = () => {
         </button>
         <div>
           <h1 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>TEXT-TO-SPEECH (TTS) STUDIO</h1>
-          <div style={{ fontSize: '0.72rem', color: '#00E676' }}>Offline &amp; Browser Speech Synthesis</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--accent)' }}>Offline &amp; Browser Speech Synthesis</div>
         </div>
       </div>
 
       {/* Engine Status Card */}
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Volume2 size={20} color={isTtsSpeaking ? '#00E676' : '#CBD5E1'} aria-hidden="true" />
+          <Volume2 size={20} color={isTtsSpeaking ? 'var(--accent)' : 'var(--text-muted)'} aria-hidden="true" />
           <div>
             <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>TTS Engine Status</div>
             <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
@@ -80,7 +80,7 @@ export const TtsPage: React.FC = () => {
             </option>
           ))}
         </select>
-        <div style={{ fontSize: '0.74rem', color: '#00E676', marginTop: 6 }}>
+        <div style={{ fontSize: '0.74rem', color: 'var(--accent)', marginTop: 6 }}>
           Active BCP-47: {langMeta.bcp47}
         </div>
       </div>

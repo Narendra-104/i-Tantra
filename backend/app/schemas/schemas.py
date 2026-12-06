@@ -99,7 +99,7 @@ class DeviceRegisterRequest(BaseModel):
     device_identifier: str = Field(min_length=3, max_length=64)
     device_name: str = Field(min_length=1, max_length=128)
     platform: Literal["ANDROID", "WEB"]
-    fcm_token: Optional[str] = None
+    fcm_token: Optional[str] = Field(default=None, max_length=512)
     app_version: str = "1.0.0"
 
 
@@ -128,7 +128,7 @@ class ConversationCreateRequest(BaseModel):
     conversation_type: Literal["DIRECT", "DEPARTMENT", "GLOBAL", "SOS"] = "DIRECT"
     title: Optional[str] = Field(default=None, max_length=160)
     department_id: Optional[DepartmentLiteral] = None
-    participant_ids: list[str] = Field(default_factory=list)
+    participant_ids: list[str] = Field(default_factory=list, max_length=50)
 
 
 class ConversationResponse(BaseModel):

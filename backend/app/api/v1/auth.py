@@ -74,6 +74,8 @@ async def _upsert_device(
         db.add(dev)
         await db.flush()
     else:
+        if dev.user_id != user_id:
+            dev.fcm_token = None
         dev.user_id = user_id
         dev.device_name = device_name or dev.device_name
         dev.platform = platform
@@ -239,7 +241,28 @@ async def refresh_token(
     stored = res.scalar_one_or_none()
     now = datetime.now(timezone.utc)
 
-    if stored is None or stored.revoked_at is not None:
+    if stored is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token invalid or revoked")
+
+    if stored.revoked_at is not None:
+        # Refresh token reuse detection: revoke active session chain for the account
+        active_res = await db.execute(
+            select(RefreshTokenModel).where(
+                RefreshTokenModel.user_id == stored.user_id,
+                RefreshTokenModel.revoked_at.is_(None),
+            )
+        )
+        for token_row in active_res.scalars().all():
+            token_row.revoked_at = now
+        db.add(
+            AuditLogModel(
+                actor_user_id=stored.user_id,
+                action="AUTH_REFRESH_REUSE_DETECTED",
+                resource_type="refresh_token",
+                resource_id=stored.id,
+            )
+        )
+        await db.commit()
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token invalid or revoked")
 
     expires_at = stored.expires_at if stored.expires_at.tzinfo else stored.expires_at.replace(tzinfo=timezone.utc)

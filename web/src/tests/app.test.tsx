@@ -221,4 +221,39 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByText('Read by Recipient')).toBeInTheDocument();
     expect(screen.getByText('SOS')).toBeInTheDocument();
   });
+
+  it('supports keyboard Escape dismissal and accessible Profile Edit inputs in Layout', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <Layout>
+            <div>Main Content</div>
+          </Layout>
+        </MemoryRouter>
+      </AppProvider>
+    );
+
+    const profileBtn = screen.getByRole('button', { name: 'Profile' });
+    expect(profileBtn).toHaveAttribute('aria-haspopup', 'menu');
+    fireEvent.click(profileBtn);
+    expect(screen.getByRole('menu', { name: 'Account Menu' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Account Menu' })).not.toBeInTheDocument();
+
+    fireEvent.click(profileBtn);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'My Profile' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Profile' }));
+    expect(screen.getByLabelText('Full Name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Mobile Number')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Blood Group')).toBeInTheDocument();
+    expect(screen.getByLabelText('Gender')).toBeInTheDocument();
+    expect(screen.getByLabelText('Address')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });

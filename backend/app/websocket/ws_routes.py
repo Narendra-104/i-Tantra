@@ -75,6 +75,11 @@ async def websocket_endpoint(websocket: WebSocket, token: Optional[str] = None, 
     try:
         while True:
             raw_text = await websocket.receive_text()
+            if len(raw_text) > 32768:
+                await websocket.send_text(
+                    json.dumps({"event": "message.nack", "reason": "Payload exceeds 32KB frame limit"})
+                )
+                continue
             try:
                 data = json.loads(raw_text)
             except json.JSONDecodeError:

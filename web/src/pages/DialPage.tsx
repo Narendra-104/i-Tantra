@@ -362,13 +362,14 @@ export const DialPage: React.FC = () => {
               {isMicListening ? <Mic size={16} /> : <MicOff size={16} />}
             </button>
             <input
+              aria-label="Voice caption text"
               className="input"
               value={voiceSegment}
               onChange={(e) => setVoiceSegment(e.target.value)}
               placeholder={isMuted ? 'Microphone muted...' : 'Speak or type speech packet...'}
               disabled={isMuted}
             />
-            <button type="submit" className="btn btn-primary" disabled={isMuted || !voiceSegment.trim()}>
+            <button type="submit" aria-label="Send voice caption" className="btn btn-primary" disabled={isMuted || !voiceSegment.trim()}>
               <Send size={16} aria-hidden="true" />
             </button>
           </form>

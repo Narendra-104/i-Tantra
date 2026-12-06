@@ -31,6 +31,8 @@ async def register_device(
         )
         db.add(device)
     else:
+        if device.user_id != current_user.id and req.fcm_token is None:
+            device.fcm_token = None
         device.user_id = current_user.id
         device.device_name = req.device_name
         device.platform = req.platform

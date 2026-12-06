@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BellOff,
   LogOut,
@@ -49,6 +49,23 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [editBloodGroup, setEditBloodGroup] = useState(user?.blood_group || 'Unknown');
   const [editGender, setEditGender] = useState(user?.gender || '');
   const [editAddress, setEditAddress] = useState(user?.address || '');
+
+  useEffect(() => {
+    if (!showProfileMenu && !showMyProfile && !showSosHistory && !showNotifications && !showTopQuestions) {
+      return;
+    }
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowProfileMenu(false);
+        setShowMyProfile(false);
+        setShowSosHistory(false);
+        setShowNotifications(false);
+        setShowTopQuestions(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showProfileMenu, showMyProfile, showSosHistory, showNotifications, showTopQuestions]);
 
   const sosHistoryItems = [
     ...alerts.map((a) => ({
@@ -165,6 +182,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={() => setShowProfileMenu((v) => !v)}
               aria-label="Profile"
+              aria-haspopup="menu"
               aria-expanded={showProfileMenu}
               style={{
                 background: 'transparent',
@@ -316,12 +334,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 >
                   <span>{strings.manageLanguagesMenu}</span>
                 </button>
-                <div style={{ borderTop: '1px solid #30363D', margin: '4px 0' }} />
+                <div style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
                 <button
                   type="button"
                   role="menuitem"
                   className="itantra-menu-item"
-                  style={{ color: '#FF5252' }}
+                  style={{ color: 'var(--danger)' }}
                   onClick={() => void handleLogout()}
                 >
                   <span>{strings.signOutMenu}</span>
@@ -383,10 +401,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* My Profile Dialog (matches Android MyProfileDialog) */}
       {showMyProfile && (
-        <div role="dialog" aria-modal="true" aria-labelledby="profile-dialog-title" className="itantra-modal-backdrop">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-dialog-title"
+          className="itantra-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowMyProfile(false);
+          }}
+        >
           <div className="itantra-modal">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 id="profile-dialog-title" style={{ margin: 0, fontSize: '1.1rem', color: '#FFFFFF' }}>
+              <h2 id="profile-dialog-title" style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text)' }}>
                 {strings.myProfileMenu}
               </h2>
               <button
@@ -394,10 +420,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 onClick={() => setIsEditingProfile((e) => !e)}
                 style={{
                   background: 'transparent',
-                  border: '1px solid #30363D',
+                  border: '1px solid var(--border)',
                   borderRadius: 6,
                   padding: '4px 10px',
-                  color: '#00E676',
+                  color: 'var(--accent)',
                   fontSize: '0.78rem',
                   fontWeight: 700,
                   cursor: 'pointer',
@@ -409,10 +435,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             {!isEditingProfile ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: '0.86rem' }}>
-                <div className="profile-row"><span>Full Name</span><strong style={{ color: '#00E676' }}>{user?.full_name || '—'}</strong></div>
+                <div className="profile-row"><span>Full Name</span><strong style={{ color: 'var(--accent)' }}>{user?.full_name || '—'}</strong></div>
                 <div className="profile-row"><span>User / Callsign ID</span><strong>{user?.username || '—'}</strong></div>
                 <div className="profile-row"><span>Role</span><strong>{user?.role || '—'}</strong></div>
-                {user?.department_id && <div className="profile-row"><span>Department</span><strong style={{ color: '#00E676' }}>{user.department_id}</strong></div>}
+                {user?.department_id && <div className="profile-row"><span>Department</span><strong style={{ color: 'var(--accent)' }}>{user.department_id}</strong></div>}
                 <div className="profile-row"><span>Mobile</span><strong>{user?.mobile_number || '—'}</strong></div>
                 <div className="profile-row"><span>Email</span><strong>{user?.email || '—'}</strong></div>
                 <div className="profile-row"><span>Blood Group</span><strong>{user?.blood_group || 'Unknown'}</strong></div>
@@ -421,14 +447,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <input className="input" value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Full Name" />
-                <input className="input" value={editMobile} onChange={(e) => setEditMobile(e.target.value)} placeholder="Mobile Number" />
-                <input className="input" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="Email" />
+                <input aria-label="Full Name" className="input" value={editName} onChange={(e) => setEditName(e.target.value)} placeholder="Full Name" />
+                <input aria-label="Mobile Number" className="input" value={editMobile} onChange={(e) => setEditMobile(e.target.value)} placeholder="Mobile Number" />
+                <input aria-label="Email" className="input" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} placeholder="Email" />
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <input className="input" value={editBloodGroup} onChange={(e) => setEditBloodGroup(e.target.value)} placeholder="Blood Group" />
-                  <input className="input" value={editGender} onChange={(e) => setEditGender(e.target.value)} placeholder="Gender" />
+                  <input aria-label="Blood Group" className="input" value={editBloodGroup} onChange={(e) => setEditBloodGroup(e.target.value)} placeholder="Blood Group" />
+                  <input aria-label="Gender" className="input" value={editGender} onChange={(e) => setEditGender(e.target.value)} placeholder="Gender" />
                 </div>
-                <input className="input" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="Address" />
+                <input aria-label="Address" className="input" value={editAddress} onChange={(e) => setEditAddress(e.target.value)} placeholder="Address" />
                 <button type="button" className="btn btn-primary" onClick={handleSaveProfile}>
                   Save Profile
                 </button>
@@ -446,17 +472,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* SOS History Modal */}
       {showSosHistory && (
-        <div role="dialog" aria-modal="true" aria-labelledby="sos-hist-title" className="itantra-modal-backdrop">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sos-hist-title"
+          className="itantra-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowSosHistory(false);
+          }}
+        >
           <div className="itantra-modal">
-            <h2 id="sos-hist-title" style={{ margin: '0 0 12px', fontSize: '1.1rem', color: '#FFFFFF' }}>
+            <h2 id="sos-hist-title" style={{ margin: '0 0 12px', fontSize: '1.1rem', color: 'var(--text)' }}>
               SOS History
             </h2>
             {sosHistoryItems.length === 0 ? (
-              <p style={{ color: '#9AA4B2', fontSize: '0.88rem' }}>No recent SOS alerts.</p>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>No recent SOS alerts.</p>
             ) : (
               <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
                 {sosHistoryItems.map((item) => (
-                  <li key={item.id} style={{ color: '#FF5252', fontSize: '0.85rem', borderBottom: '1px solid #212631', paddingBottom: 6 }}>
+                  <li key={item.id} style={{ color: 'var(--danger)', fontSize: '0.85rem', borderBottom: '1px solid var(--border)', paddingBottom: 6 }}>
                     • {item.text}
                   </li>
                 ))}
@@ -473,17 +507,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Notifications Modal */}
       {showNotifications && (
-        <div role="dialog" aria-modal="true" aria-labelledby="notif-modal-title" className="itantra-modal-backdrop">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="notif-modal-title"
+          className="itantra-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowNotifications(false);
+          }}
+        >
           <div className="itantra-modal">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 id="notif-modal-title" style={{ margin: 0, fontSize: '1.1rem', color: '#FFFFFF' }}>
+              <h2 id="notif-modal-title" style={{ margin: 0, fontSize: '1.1rem', color: 'var(--text)' }}>
                 Notifications ({notifications.length})
               </h2>
               {notifications.length > 0 && (
                 <button
                   type="button"
                   onClick={clearNotifications}
-                  style={{ background: 'transparent', border: 'none', color: '#FF5252', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--danger)', fontWeight: 700, fontSize: '0.8rem', cursor: 'pointer' }}
                 >
                   Clear All
                 </button>
@@ -491,9 +533,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </div>
 
             {notifications.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem', color: '#9AA4B2' }}>
+              <div style={{ textAlign: 'center', padding: '1.5rem 0.5rem', color: 'var(--text-muted)' }}>
                 <BellOff size={34} aria-hidden="true" style={{ marginBottom: 8 }} />
-                <div style={{ fontWeight: 700, color: '#FFFFFF', fontSize: '0.92rem' }}>No new notifications</div>
+                <div style={{ fontWeight: 700, color: 'var(--text)', fontSize: '0.92rem' }}>No new notifications</div>
                 <div style={{ fontSize: '0.78rem', marginTop: 4 }}>
                   Real-time alerts, messages, and mesh link events will appear here.
                 </div>
@@ -504,7 +546,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   <div
                     key={item.id}
                     style={{
-                      backgroundColor: '#212631',
+                      backgroundColor: 'var(--surface-alt)',
                       borderRadius: 8,
                       padding: 10,
                       display: 'flex',
@@ -515,7 +557,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     <span
                       style={{
                         backgroundColor: item.category === 'SOS' ? '#D32F2F' : 'rgba(0, 230, 118, 0.2)',
-                        color: item.category === 'SOS' ? '#FFF' : '#00E676',
+                        color: item.category === 'SOS' ? '#FFF' : 'var(--accent)',
                         fontSize: '0.68rem',
                         fontWeight: 800,
                         padding: '2px 6px',
@@ -525,16 +567,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                       {item.category}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#FFF' }}>{item.title}</div>
-                      <div style={{ fontSize: '0.78rem', color: '#CBD5E1' }}>{item.body}</div>
+                      <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--text)' }}>{item.title}</div>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>{item.body}</div>
                     </div>
                     <button
                       type="button"
                       aria-label="Dismiss notification"
                       onClick={() => dismissNotification(item.id)}
-                      style={{ background: 'transparent', border: 'none', color: '#9AA4B2', cursor: 'pointer' }}
+                      style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
                     >
-                      <X size={14} />
+                      <X size={14} aria-hidden="true" />
                     </button>
                   </div>
                 ))}
@@ -562,27 +604,35 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Top Questions & Field FAQ Modal (matches Android MainActivity) */}
       {showTopQuestions && (
-        <div role="dialog" aria-modal="true" aria-labelledby="faq-modal-title" className="itantra-modal-backdrop">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="faq-modal-title"
+          className="itantra-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowTopQuestions(false);
+          }}
+        >
           <div className="itantra-modal">
-            <h2 id="faq-modal-title" style={{ margin: '0 0 12px', fontSize: '1.1rem', color: '#FFFFFF' }}>
+            <h2 id="faq-modal-title" style={{ margin: '0 0 12px', fontSize: '1.1rem', color: 'var(--text)' }}>
               Top Questions &amp; Field FAQ
             </h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: '0.82rem' }}>
               <div>
-                <div style={{ color: '#00E676', fontWeight: 700 }}>Q: How does hybrid offline + online communication work?</div>
-                <div style={{ color: '#CBD5E1' }}>
+                <div style={{ color: 'var(--accent)', fontWeight: 700 }}>Q: How does hybrid offline + online communication work?</div>
+                <div style={{ color: 'var(--text-muted)' }}>
                   A: On Android it uses direct phone-to-phone Bluetooth, Wi-Fi Direct &amp; LAN UDP plus FastAPI WebSockets; on Web it connects via FastAPI WebSockets and queues messages locally in IndexedDB when offline.
                 </div>
               </div>
-              <div style={{ borderTop: '1px solid #30363D', paddingTop: 8 }}>
-                <div style={{ color: '#00E676', fontWeight: 700 }}>Q: Can I send an SOS without cellular/server coverage?</div>
-                <div style={{ color: '#CBD5E1' }}>
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                <div style={{ color: 'var(--accent)', fontWeight: 700 }}>Q: Can I send an SOS without cellular/server coverage?</div>
+                <div style={{ color: 'var(--text-muted)' }}>
                   A: Yes. Emergency SOS alerts are stored locally and synced automatically once the backend or mesh link is reachable, and mobile users can also trigger native SMS fallback.
                 </div>
               </div>
-              <div style={{ borderTop: '1px solid #30363D', paddingTop: 8 }}>
-                <div style={{ color: '#00E676', fontWeight: 700 }}>Q: How do department messages route?</div>
-                <div style={{ color: '#CBD5E1' }}>
+              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+                <div style={{ color: 'var(--accent)', fontWeight: 700 }}>Q: How do department messages route?</div>
+                <div style={{ color: 'var(--text-muted)' }}>
                   A: Addressed packets route to matching department desks (NDRF, Medical, Police, Fire, Railway, Civil Defence).
                 </div>
               </div>
