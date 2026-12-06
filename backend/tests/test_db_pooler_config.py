@@ -1,3 +1,4 @@
+from pathlib import Path
 from sqlalchemy.pool import NullPool
 from app.db import _engine_kwargs
 
@@ -46,3 +47,17 @@ def test_vercel_serverless_uses_nullpool(monkeypatch):
     )
     assert kw_supabase["poolclass"] is NullPool
     assert kw_supabase["connect_args"] == {"statement_cache_size": 0}
+
+
+def test_render_deployment_config_and_python_version():
+    root = Path(__file__).resolve().parents[2]
+    assert (root / ".python-version").read_text(encoding="utf-8").strip() == "3.13"
+    assert (root / "backend" / ".python-version").read_text(encoding="utf-8").strip() == "3.13"
+
+    render_yaml = (root / "render.yaml").read_text(encoding="utf-8")
+    assert "rootDir: backend" in render_yaml
+    assert "buildCommand: pip install -r requirements.txt" in render_yaml
+    assert "startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT" in render_yaml
+    assert "healthCheckPath: /api/v1/health" in render_yaml
+    assert "app.main:app" in render_yaml
+
