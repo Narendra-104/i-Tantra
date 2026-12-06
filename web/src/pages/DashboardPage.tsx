@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
 import { Mic, Send, Volume2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { SUPPORTED_LANGUAGES, getLanguageMeta, getStrings } from '../i18n/localization';
 import type { DepartmentId } from '../types';
@@ -13,6 +13,13 @@ const DEPT_OPTIONS: Array<{ id: DepartmentId | 'GLOBAL'; title: string }> = [
   { id: 'RAILWAY', title: 'Railway Commission' },
   { id: 'CIVIL', title: 'Civil Defence' },
   { id: 'GLOBAL', title: 'All / Global Broadcast' },
+];
+
+const QUICK_RADIO_PHRASES = [
+  'Need medical backup at entrance',
+  'Route blocked ahead',
+  'Area secure, standing by',
+  'Requesting immediate rescue',
 ];
 
 export const DashboardPage: React.FC = () => {
@@ -39,46 +46,18 @@ export const DashboardPage: React.FC = () => {
 
   const connectedOnline = isOnline && backendReachable && !isLocalOfflineSession;
   const connectionLabel = connectedOnline
-    ? `${strings.connectedStatus}: ${wsConnected ? 'Cloud + WS Live' : 'FastAPI Backend'}`
+    ? `${strings.connectedStatus}: ${wsConnected ? 'Cloud + WS Live' : 'FastAPI Direct'}`
     : `${strings.disconnectedStatus} (IndexedDB Mesh Queue)`;
 
-  const startSpeech = () => {
-    setSendStatus(null);
-    setIsRecording(true);
-    const SpeechRec =
-      (window as unknown as Record<string, unknown>).SpeechRecognition ||
-      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
-    if (typeof SpeechRec === 'function') {
+  useEffect(() => {
+    return () => {
       try {
-        const rec = new (SpeechRec as new () => {
-          lang: string;
-          interimResults: boolean;
-          continuous: boolean;
-          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-          onerror: (() => void) | null;
-          onend: (() => void) | null;
-          start: () => void;
-          stop: () => void;
-        })();
-        rec.lang = langMeta.bcp47;
-        rec.interimResults = true;
-        rec.continuous = false;
-        rec.onresult = (ev) => {
-          const joined = Array.from({ length: ev.results.length })
-            .map((_, i) => ev.results[i][0]?.transcript || '')
-            .join(' ')
-            .trim();
-          if (joined) setTranscript(joined);
-        };
-        rec.onerror = () => setIsRecording(false);
-        rec.onend = () => setIsRecording(false);
-        recognitionRef.current = rec;
-        rec.start();
+        recognitionRef.current?.stop?.();
       } catch {
-        setIsRecording(false);
+        // ignore
       }
-    }
-  };
+    };
+  }, []);
 
   const stopSpeech = () => {
     setIsRecording(false);
@@ -86,6 +65,63 @@ export const DashboardPage: React.FC = () => {
       recognitionRef.current?.stop?.();
     } catch {
       // ignore
+    }
+    recognitionRef.current = null;
+  };
+
+  const toggleMic = () => {
+    if (isRecording) {
+      stopSpeech();
+      setSendStatus(transcript.trim() ? 'Recording stopped. Tap PLAY or SEND below.' : 'Microphone stopped.');
+      return;
+    }
+    setSendStatus(null);
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (typeof SpeechRec !== 'function') {
+      setSendStatus('Voice dictation requires Chrome/Edge. Type or pick a quick radio phrase below.');
+      return;
+    }
+    try {
+      const rec = new (SpeechRec as new () => {
+        lang: string;
+        interimResults: boolean;
+        continuous: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: ((ev: { error?: string }) => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      })();
+      rec.lang = langMeta.bcp47;
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.onresult = (ev) => {
+        const joined = Array.from({ length: ev.results.length })
+          .map((_, i) => ev.results[i][0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (joined) setTranscript(joined);
+      };
+      rec.onerror = (ev) => {
+        setIsRecording(false);
+        setSendStatus(
+          ev.error === 'not-allowed'
+            ? 'Microphone permission blocked. Allow mic access or type below.'
+            : `Mic notice (${ev.error || 'stopped'}). Type or pick a quick phrase below.`
+        );
+      };
+      rec.onend = () => {
+        setIsRecording(false);
+      };
+      recognitionRef.current = rec;
+      rec.start();
+      setIsRecording(true);
+      setSendStatus('Listening... Speak now, then tap Mic again to stop.');
+    } catch {
+      setIsRecording(false);
+      setSendStatus('Could not open microphone. Type message or tap a quick phrase below.');
     }
   };
 
@@ -101,7 +137,7 @@ export const DashboardPage: React.FC = () => {
         priority: 'NORMAL',
       });
       const label = DEPT_OPTIONS.find((d) => d.id === target)?.title || target;
-      setSendStatus(`Dispatched to ${label}`);
+      setSendStatus(`Dispatched "${clean}" to ${label}`);
       setTranscript('');
       setShowRecipientModal(false);
     } finally {
@@ -110,7 +146,7 @@ export const DashboardPage: React.FC = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.15rem', minHeight: 'calc(100vh - 155px)' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem', minHeight: 'calc(100vh - 155px)' }}>
       {/* Centered Header matching RadioScreen.kt */}
       <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.25rem', fontWeight: 800, color: 'var(--accent)', textTransform: 'uppercase' }}>
         {strings.tabRadio}
@@ -131,22 +167,13 @@ export const DashboardPage: React.FC = () => {
         <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text)' }}>{connectionLabel}</span>
       </div>
 
-      {/* Circular PTT Mic Button */}
+      {/* Tap-to-Talk Circular Mic Button */}
       <button
         type="button"
-        onPointerDown={startSpeech}
-        onPointerUp={stopSpeech}
-        onPointerLeave={() => {
-          if (isRecording) stopSpeech();
-        }}
-        onClick={() => {
-          if (!isRecording && !transcript) {
-            setSendStatus('Tip: Hold button to dictate via mic, or type directly in the transcript box below.');
-          }
-        }}
+        onClick={toggleMic}
         aria-pressed={isRecording}
         style={{
-          marginTop: '0.5rem',
+          marginTop: '0.25rem',
           width: 132,
           height: 132,
           borderRadius: 999,
@@ -165,28 +192,53 @@ export const DashboardPage: React.FC = () => {
       >
         <Mic size={36} color={isRecording ? '#00E676' : '#FFFFFF'} aria-hidden="true" />
         <span style={{ fontSize: '0.65rem', fontWeight: 800, lineHeight: 1.2, textAlign: 'center', textTransform: 'uppercase' }}>
-          {isRecording ? strings.listening : strings.holdPtt}
+          {isRecording ? 'TAP TO STOP' : 'TAP TO TALK'}
         </span>
       </button>
 
-      {/* Transcript Box (matches RadioScreen DarkSurfaceVariant editable transcript) */}
-      <div style={{ width: '100%', marginTop: '0.4rem' }}>
+      {/* Quick Radio Presets (1-tap dispatch even without microphone) */}
+      <div style={{ width: '100%', display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>
+        {QUICK_RADIO_PHRASES.map((phrase) => (
+          <button
+            key={phrase}
+            type="button"
+            onClick={() => {
+              setTranscript(phrase);
+              setSendStatus('Phrase loaded. Tap PLAY or SEND.');
+            }}
+            style={{
+              backgroundColor: 'var(--surface-alt)',
+              color: 'var(--text)',
+              border: '1px solid var(--border)',
+              borderRadius: 999,
+              padding: '4px 10px',
+              fontSize: '0.72rem',
+              cursor: 'pointer',
+            }}
+          >
+            {phrase}
+          </button>
+        ))}
+      </div>
+
+      {/* Transcript Box */}
+      <div style={{ width: '100%' }}>
         <label htmlFor="radio-transcript" className="sr-only">
           Recognized speech or typed emergency dispatch
         </label>
         <textarea
           id="radio-transcript"
-          rows={4}
+          rows={3}
           value={transcript}
           onChange={(e) => setTranscript(e.target.value)}
-          placeholder='"Need assistance at building entrance."'
+          placeholder='Tap mic to dictate or type message here...'
           style={{
             width: '100%',
             backgroundColor: 'var(--surface-alt)',
             color: 'var(--text)',
             border: '1px solid var(--border)',
             borderRadius: 8,
-            padding: '1rem',
+            padding: '0.9rem',
             fontSize: '1rem',
             textAlign: 'center',
             resize: 'vertical',
@@ -195,7 +247,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {sendStatus && (
-        <div role="status" style={{ color: '#00E676', fontSize: '0.82rem', fontWeight: 600 }}>
+        <div role="status" style={{ color: 'var(--accent)', fontSize: '0.82rem', fontWeight: 600, textAlign: 'center' }}>
           {sendStatus}
         </div>
       )}
@@ -206,11 +258,14 @@ export const DashboardPage: React.FC = () => {
           type="button"
           className="btn"
           disabled={!transcript.trim()}
-          onClick={() => speakText(transcript, languageCode)}
+          onClick={() => {
+            speakText(transcript, languageCode);
+            setSendStatus(`Playing "${transcript}" via TTS`);
+          }}
           style={{
-            backgroundColor: '#161A22',
-            color: '#FFFFFF',
-            border: '1px solid #30363D',
+            backgroundColor: 'var(--surface)',
+            color: 'var(--text)',
+            border: '1px solid var(--border)',
             minWidth: 120,
           }}
         >
@@ -235,7 +290,7 @@ export const DashboardPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Bottom info row matching RadioScreen.kt */}
+      {/* Bottom info row */}
       <div
         style={{
           marginTop: 'auto',
@@ -285,7 +340,7 @@ export const DashboardPage: React.FC = () => {
             padding: 0,
           }}
         >
-          Connection: {connectedOnline ? 'Hybrid Cloud + Mesh' : 'Local IndexedDB'} ●
+          Connection: {connectedOnline ? 'Direct Network' : 'Local / P2P'} ●
         </button>
       </div>
 
@@ -293,10 +348,10 @@ export const DashboardPage: React.FC = () => {
       {showRecipientModal && (
         <div role="dialog" aria-modal="true" aria-labelledby="radio-dept-title" className="itantra-modal-backdrop">
           <div className="itantra-modal">
-            <h2 id="radio-dept-title" style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#FFFFFF' }}>
+            <h2 id="radio-dept-title" style={{ margin: '0 0 6px', fontSize: '1.05rem' }}>
               Select Receiving Department
             </h2>
-            <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: '#CBD5E1' }}>
+            <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
               Choose the department to receive this audio dispatch:
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -310,9 +365,9 @@ export const DashboardPage: React.FC = () => {
                     width: '100%',
                     padding: '0.65rem',
                     borderRadius: 8,
-                    border: 'none',
-                    backgroundColor: '#212631',
-                    color: '#00E676',
+                    border: '1px solid var(--border)',
+                    backgroundColor: 'var(--surface-alt)',
+                    color: 'var(--accent)',
                     fontWeight: 700,
                     fontSize: '0.86rem',
                     cursor: 'pointer',

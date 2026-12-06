@@ -592,6 +592,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun ensureLocalBridgesStarted() {
+        bleGattBridge.start()
+        localWifiBridgeServer.start()
+    }
+
     fun getBackendServerUrl(): String = secureTokenStorage.getBackendBaseUrl()
 
     fun setBackendServerUrl(url: String) {

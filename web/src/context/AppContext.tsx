@@ -262,10 +262,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (depts.length > 0) setDepartments(depts);
       setUsers(userList);
       setOnlineUserIds(new Set(userList.filter((u) => u.is_online).map((u) => u.id)));
-      setMessages(pullData.messages);
-      setAlerts(pullData.alerts);
+      setMessages((prev) => {
+        const seen = new Set(pullData.messages.map((m) => m.idempotency_key));
+        const keptLocal = prev.filter((m) => !seen.has(m.idempotency_key));
+        const merged = [...pullData.messages, ...keptLocal];
+        void saveMessagesLocal(merged);
+        return merged;
+      });
+      setAlerts((prev) => {
+        const seen = new Set(pullData.alerts.map((a) => a.id));
+        const keptLocal = prev.filter((a) => !seen.has(a.id));
+        const merged = [...pullData.alerts, ...keptLocal];
+        void saveAlertsLocal(merged);
+        return merged;
+      });
       setNotifications(notifs);
-      await Promise.all([saveMessagesLocal(pullData.messages), saveAlertsLocal(pullData.alerts)]);
       setBackendReachable(true);
     } catch {
       // keep cached IndexedDB view when offline or unauthenticated
@@ -688,7 +699,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       location?: { latitude: number; longitude: number; accuracy_meters?: number } | null;
     }) => {
       if (!user) throw new Error('Login required');
-      if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {
+
+      const recordLocalSos = async () => {
         const localAlert: SosAlert = {
           id: crypto.randomUUID(),
           sender_id: user.id,
@@ -724,37 +736,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           priority: 'SOS',
           location: params.location,
         });
+      };
+
+      if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {
+        await recordLocalSos();
         return;
       }
-      const created = await apiClient.createSos({
-        target_department_id: params.target_department_id ?? null,
-        emergency_type: params.emergency_type,
-        description: params.description,
-        location: params.location,
-        severity: 'CRITICAL',
-      });
-      setAlerts((prev) => {
-        const next = [created, ...prev.filter((a) => a.id !== created.id)];
-        void saveAlertsLocal(next);
-        return next;
-      });
-      await refreshData();
+
+      try {
+        const created = await apiClient.createSos({
+          target_department_id: params.target_department_id ?? null,
+          target_user_id: params.target_user_id ?? null,
+          emergency_type: params.emergency_type,
+          description: params.description,
+          location: params.location,
+          severity: 'CRITICAL',
+        });
+        setAlerts((prev) => {
+          const next = [created, ...prev.filter((a) => a.id !== created.id)];
+          void saveAlertsLocal(next);
+          return next;
+        });
+        void refreshData();
+      } catch {
+        // Fallback so SOS is never lost if backend session expires or network drops
+        await recordLocalSos();
+      }
     },
     [backendReachable, isLocalOfflineSession, pushNotification, refreshData, sendHybridMessage, user]
   );
 
   const updateSosStatus = useCallback(
     async (alertId: string, status: SosAlert['status']) => {
-      if (isLocalOfflineSession || !backendReachable) {
-        setAlerts((prev) => {
-          const next = prev.map((a) => (a.id === alertId ? { ...a, status } : a));
-          void saveAlertsLocal(next);
-          return next;
-        });
-        return;
+      setAlerts((prev) => {
+        const next = prev.map((a) => (a.id === alertId ? { ...a, status } : a));
+        void saveAlertsLocal(next);
+        return next;
+      });
+      if (isLocalOfflineSession || !backendReachable) return;
+      try {
+        const updated = await apiClient.updateSosStatus(alertId, status);
+        setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
+      } catch {
+        // retain local status update cleanly
       }
-      const updated = await apiClient.updateSosStatus(alertId, status);
-      setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
     },
     [backendReachable, isLocalOfflineSession]
   );

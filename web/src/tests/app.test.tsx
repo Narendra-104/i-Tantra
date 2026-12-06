@@ -5,9 +5,14 @@ import { AppProvider } from '../context/AppContext';
 import { Layout } from '../components/Layout';
 import { LandingPage } from '../pages/LandingPage';
 import { LanguagePage } from '../pages/LanguagePage';
+import { LocationPage } from '../pages/LocationPage';
 import { LoginPage } from '../pages/LoginPage';
+import { MessagesPage } from '../pages/MessagesPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { SettingsPage } from '../pages/SettingsPage';
+import { SosPage } from '../pages/SosPage';
+import { DashboardPage } from '../pages/DashboardPage';
+import { DialPage } from '../pages/DialPage';
 import { setApiBaseUrl } from '../services/apiClient';
 import { p2pService } from '../services/p2pTransport';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
@@ -178,6 +183,26 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     });
     await expect(p2pService.connectBluetooth()).rejects.toThrow(/Bluetooth COM Port|Wi-Fi Direct P2P/i);
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: origBt });
+  });
+
+  it('renders functional Audio/Radio, Dial, SOS, Track Me, and Chats screens', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <DashboardPage />
+          <DialPage />
+          <SosPage />
+          <LocationPage />
+          <MessagesPage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByRole('button', { name: /TAP TO TALK/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /START CALL/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /SEND SOS NOW/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /START TRACKING/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /BEACON/i })).toBeInTheDocument();
+    expect(screen.getByLabelText('Chat message input')).toBeInTheDocument();
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

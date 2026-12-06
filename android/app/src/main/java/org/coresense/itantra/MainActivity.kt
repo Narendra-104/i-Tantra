@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         hasAllPermissions = missing.isEmpty()
+        viewModel.ensureLocalBridgesStarted()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         hasAllPermissions = missing.isEmpty()
+        viewModel.ensureLocalBridgesStarted()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

@@ -33,7 +33,7 @@ export const MessagesPage: React.FC = () => {
   } = useApp();
   const strings = getStrings(languageCode);
 
-  const [selectedRecipient, setSelectedRecipient] = useState('GLOBAL');
+  const [selectedRecipient, setSelectedRecipient] = useState('ALL');
   const [inputText, setInputText] = useState('');
   const [showQuickQuestions, setShowQuickQuestions] = useState(false);
 
@@ -82,16 +82,16 @@ export const MessagesPage: React.FC = () => {
       {/* Header matching ChatsScreen.kt */}
       <div
         style={{
-          backgroundColor: '#161A22',
+          backgroundColor: 'var(--surface)',
           borderRadius: '10px 10px 0 0',
           padding: '0.75rem 1rem',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          border: '1px solid #30363D',
+          border: '1px solid var(--border)',
         }}
       >
-        <h1 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#FFFFFF' }}>CHAT</h1>
+        <h1 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>CHAT</h1>
 
         <button
           type="button"
@@ -103,9 +103,9 @@ export const MessagesPage: React.FC = () => {
             gap: 6,
             padding: '5px 12px',
             borderRadius: 20,
-            border: `1px solid ${autoTtsEnabled ? '#00E676' : '#64748B'}`,
-            backgroundColor: autoTtsEnabled ? 'rgba(0, 230, 118, 0.15)' : 'rgba(100,116,139,0.25)',
-            color: autoTtsEnabled ? '#00E676' : '#CBD5E1',
+            border: `1px solid ${autoTtsEnabled ? 'var(--accent)' : 'var(--border)'}`,
+            backgroundColor: 'var(--surface-alt)',
+            color: autoTtsEnabled ? 'var(--accent)' : 'var(--text-muted)',
             fontSize: '0.76rem',
             fontWeight: 700,
             cursor: 'pointer',
@@ -117,23 +117,16 @@ export const MessagesPage: React.FC = () => {
       </div>
 
       {/* Recipient Dropdown */}
-      <div style={{ backgroundColor: '#212631', padding: '0.5rem 0.75rem', borderLeft: '1px solid #30363D', borderRight: '1px solid #30363D' }}>
+      <div style={{ backgroundColor: 'var(--surface-alt)', padding: '0.5rem 0.75rem', borderLeft: '1px solid var(--border)', borderRight: '1px solid var(--border)' }}>
         <label htmlFor="chat-recipient" className="sr-only">
           Select Chat Recipient
         </label>
         <select
           id="chat-recipient"
+          className="select"
+          style={{ minHeight: 38 }}
           value={selectedRecipient}
           onChange={(e) => setSelectedRecipient(e.target.value)}
-          style={{
-            width: '100%',
-            backgroundColor: '#161A22',
-            color: '#FFFFFF',
-            border: '1px solid #30363D',
-            borderRadius: 8,
-            padding: '0.5rem 0.75rem',
-            fontWeight: 600,
-          }}
         >
           {recipientOptions.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -171,16 +164,16 @@ export const MessagesPage: React.FC = () => {
           flex: 1,
           overflowY: 'auto',
           padding: '0.85rem',
-          borderLeft: '1px solid #30363D',
-          borderRight: '1px solid #30363D',
-          backgroundColor: '#0F1115',
+          borderLeft: '1px solid var(--border)',
+          borderRight: '1px solid var(--border)',
+          backgroundColor: 'var(--bg)',
           display: 'flex',
           flexDirection: 'column',
           gap: '0.6rem',
         }}
       >
         {visibleMessages.length === 0 ? (
-          <div style={{ margin: 'auto', textAlign: 'center', color: '#8B949E', fontSize: '0.88rem' }}>
+          <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
             No messages with {selectedRecipient} yet.
             <br />
             Type a message below or tap Quick Questions to dispatch.
@@ -188,6 +181,7 @@ export const MessagesPage: React.FC = () => {
         ) : (
           visibleMessages.map((msg) => {
             const isMine = msg.sender_id === user?.id;
+            const targetTag = msg.department_id || msg.receiver_id || 'GLOBAL';
             return (
               <div
                 key={msg.idempotency_key}
@@ -207,12 +201,9 @@ export const MessagesPage: React.FC = () => {
                     border: '1px solid rgba(255,255,255,0.08)',
                   }}
                 >
-                  {!isMine && (
-                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#00E676', marginBottom: 2 }}>
-                      {msg.sender_name || msg.sender_id}
-                      {msg.department_id ? ` • ${msg.department_id}` : ''}
-                    </div>
-                  )}
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#00E676', marginBottom: 2 }}>
+                    {isMine ? `Me → ${targetTag}` : `${msg.sender_name || msg.sender_id}${msg.department_id ? ` • ${msg.department_id}` : ''}`}
+                  </div>
                   <div style={{ fontSize: '0.96rem', whiteSpace: 'pre-wrap' }}>{msg.content}</div>
                   <div
                     style={{
@@ -258,8 +249,8 @@ export const MessagesPage: React.FC = () => {
       <form
         onSubmit={handleSubmit}
         style={{
-          backgroundColor: '#161A22',
-          border: '1px solid #30363D',
+          backgroundColor: 'var(--surface)',
+          border: '1px solid var(--border)',
           borderRadius: '0 0 10px 10px',
           padding: '0.55rem',
           display: 'flex',
@@ -275,7 +266,7 @@ export const MessagesPage: React.FC = () => {
           className="btn btn-secondary"
           style={{ padding: '0 0.7rem' }}
         >
-          <HelpCircle size={18} color="#00E676" aria-hidden="true" />
+          <HelpCircle size={18} color="var(--accent)" aria-hidden="true" />
         </button>
 
         <input
@@ -292,20 +283,20 @@ export const MessagesPage: React.FC = () => {
         </button>
       </form>
 
-      {/* Quick Dispatch Questions Modal (matches ChatsScreen.kt) */}
+      {/* Quick Dispatch Questions Modal */}
       {showQuickQuestions && (
         <div role="dialog" aria-modal="true" aria-labelledby="quick-q-title" className="itantra-modal-backdrop">
           <div className="itantra-modal">
-            <h2 id="quick-q-title" style={{ margin: '0 0 4px', fontSize: '1.05rem', color: '#FFFFFF' }}>
+            <h2 id="quick-q-title" style={{ margin: '0 0 4px', fontSize: '1.05rem' }}>
               Quick Dispatch Questions
             </h2>
-            <div style={{ fontSize: '0.75rem', color: '#00E676', fontWeight: 600, marginBottom: 10 }}>
+            <div style={{ fontSize: '0.75rem', color: 'var(--accent)', fontWeight: 600, marginBottom: 10 }}>
               Recipient: {selectedRecipient}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 360, overflowY: 'auto' }}>
               {QUICK_QUESTIONS.map((q) => (
-                <div key={q} style={{ backgroundColor: '#212631', borderRadius: 8, padding: 10 }}>
-                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#FFF', marginBottom: 6 }}>{q}</div>
+                <div key={q} style={{ backgroundColor: 'var(--surface-alt)', borderRadius: 8, padding: 10 }}>
+                  <div style={{ fontSize: '0.86rem', fontWeight: 600, marginBottom: 6 }}>{q}</div>
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
                     <button
                       type="button"

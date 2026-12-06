@@ -177,10 +177,6 @@ class BluetoothTransport(
                 peerMap[dev.address] = peer
             }
             _discoveredPeers.value = peerMap.values.toList()
-            if (isAutoConnectEnabled && peerMap.isNotEmpty() && _connectionState.value !is ConnectionState.Connected && _connectionState.value !is ConnectionState.Connecting) {
-                isAutoConnectEnabled = false
-                connect(peerMap.values.first())
-            }
 
             if (!isReceiverRegistered) {
                 val filter = IntentFilter().apply {

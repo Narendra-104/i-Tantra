@@ -12,6 +12,28 @@ const DEPT_TARGETS: Array<{ id: DepartmentId; title: string }> = [
   { id: 'CIVIL', title: 'Civil Defence' },
 ];
 
+function playSosAlarmChime(): void {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 880;
+    gain.gain.value = 0.08;
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    window.setTimeout(() => {
+      osc.stop();
+      void ctx.close();
+    }, 550);
+  } catch {
+    // ignore audio block
+  }
+}
+
 export const SosPage: React.FC = () => {
   const { user, users, alerts, triggerSos, silenceSosAlarm, languageCode } = useApp();
   const strings = getStrings(languageCode);
@@ -25,6 +47,9 @@ export const SosPage: React.FC = () => {
   const [gpsStatus, setGpsStatus] = useState('Searching for GPS satellites...');
 
   const timerRef = useRef<number | null>(null);
+  const holdStartedAtRef = useRef<number>(0);
+  const dispatchedInHoldRef = useRef<boolean>(false);
+
   const activeAlerts = alerts.filter((a) => a.status === 'ACTIVE');
   const isSosActive = activeAlerts.length > 0;
 
@@ -46,7 +71,18 @@ export const SosPage: React.FC = () => {
         setGpsStatus('GPS Fixed');
       },
       () => {
-        setGpsStatus('GPS Fix Unavailable');
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            setGpsCoords({
+              latitude: pos.coords.latitude,
+              longitude: pos.coords.longitude,
+              accuracy_meters: Math.round(pos.coords.accuracy),
+            });
+            setGpsStatus('Network Location Fixed');
+          },
+          () => setGpsStatus('GPS Fix Unavailable (Check browser location permission)'),
+          { enableHighAccuracy: false, timeout: 6000, maximumAge: 60000 }
+        );
       },
       { enableHighAccuracy: true, timeout: 5000 }
     );
@@ -57,12 +93,18 @@ export const SosPage: React.FC = () => {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    const elapsed = Date.now() - holdStartedAtRef.current;
+    if (!dispatchedInHoldRef.current && holdStartedAtRef.current > 0 && elapsed < 1950) {
+      setStatusMessage('Hold the red SOS button for 2 seconds — or tap "SEND SOS NOW" below.');
+    }
+    holdStartedAtRef.current = 0;
     setHoldProgress(0);
   };
 
   const dispatchEmergency = async () => {
     if (!effectiveTarget) return;
-    setStatusMessage(null);
+    playSosAlarmChime();
+    setStatusMessage('Dispatching emergency SOS...');
     await triggerSos({
       target_department_id: isDirectUserMode ? null : selectedDeptId,
       target_user_id: isDirectUserMode ? customUserId.trim() : null,
@@ -70,17 +112,25 @@ export const SosPage: React.FC = () => {
       description: `SOS emergency alert sent to ${effectiveTarget}`,
       location: gpsCoords,
     });
-    setStatusMessage(`SOS dispatched to ${effectiveTarget}`);
+    setStatusMessage(`SOS ACTIVE — Alert dispatched to ${effectiveTarget}`);
   };
 
   const startHold = () => {
     if (!buttonEnabled || timerRef.current !== null) return;
+    dispatchedInHoldRef.current = false;
     const started = Date.now();
+    holdStartedAtRef.current = started;
+    setStatusMessage('Keep holding for 2 seconds to trigger SOS...');
     timerRef.current = window.setInterval(() => {
       const pct = Math.min(1, (Date.now() - started) / 2000);
       setHoldProgress(pct);
       if (pct >= 1) {
-        stopHold();
+        dispatchedInHoldRef.current = true;
+        if (timerRef.current !== null) {
+          window.clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        setHoldProgress(0);
         void dispatchEmergency();
       }
     }, 40);
@@ -98,7 +148,7 @@ export const SosPage: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
       <div style={{ textAlign: 'center' }}>
-        <h1 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#FF3B5C' }}>
+        <h1 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: 'var(--danger)' }}>
           {strings.tabSos.toUpperCase()}
         </h1>
         <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
@@ -126,17 +176,24 @@ export const SosPage: React.FC = () => {
             <div style={{ color: '#FF3B5C', fontWeight: 800, fontSize: '0.9rem' }}>
               SOS ACTIVE ({activeAlerts.length})
             </div>
-            <div style={{ fontSize: '0.76rem', color: '#FFFFFF' }}>
-              Emergency alert broadcasting &amp; awaiting response
+            <div style={{ fontSize: '0.76rem', color: 'var(--text)' }}>
+              Emergency alert active &amp; dispatched
             </div>
           </div>
-          <button type="button" className="btn btn-danger" onClick={() => void silenceSosAlarm()}>
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => {
+              void silenceSosAlarm();
+              setStatusMessage('SOS alarm stopped & marked cancelled.');
+            }}
+          >
             SILENCE / STOP
           </button>
         </div>
       )}
 
-      {/* Big Circular Hold-2s SOS Button (matches SosScreen.kt) */}
+      {/* Big Circular Hold-2s SOS Button */}
       <button
         type="button"
         disabled={!buttonEnabled}
@@ -199,8 +256,19 @@ export const SosPage: React.FC = () => {
         )}
       </button>
 
+      {/* Instant Tap SOS Trigger for quick one-click browser/desktop operation */}
+      <button
+        type="button"
+        disabled={!buttonEnabled}
+        onClick={() => void dispatchEmergency()}
+        className="btn btn-danger"
+        style={{ width: '100%', maxWidth: 280 }}
+      >
+        SEND SOS NOW ({effectiveTarget || 'Select Target'})
+      </button>
+
       {statusMessage && (
-        <div role="status" style={{ color: '#00E676', fontWeight: 700, fontSize: '0.85rem' }}>
+        <div role="status" style={{ color: 'var(--accent)', fontWeight: 700, fontSize: '0.85rem', textAlign: 'center' }}>
           {statusMessage}
         </div>
       )}
@@ -268,8 +336,8 @@ export const SosPage: React.FC = () => {
             })}
           </div>
         ) : (
-          <div style={{ backgroundColor: '#212631', borderRadius: 10, padding: 12 }}>
-            <label htmlFor="sos-direct-id" style={{ display: 'block', fontSize: '0.78rem', color: '#CBD5E1', marginBottom: 6 }}>
+          <div className="card">
+            <label htmlFor="sos-direct-id" className="field-label">
               Enter Recipient User / Device ID:
             </label>
             <input
@@ -287,11 +355,11 @@ export const SosPage: React.FC = () => {
                     type="button"
                     onClick={() => setCustomUserId(u.id)}
                     style={{
-                      backgroundColor: '#161A22',
-                      border: '1px solid #30363D',
+                      backgroundColor: 'var(--surface-alt)',
+                      border: '1px solid var(--border)',
                       borderRadius: 6,
                       padding: '3px 8px',
-                      color: '#00E676',
+                      color: 'var(--accent)',
                       fontSize: '0.75rem',
                       cursor: 'pointer',
                     }}
@@ -306,23 +374,13 @@ export const SosPage: React.FC = () => {
       </div>
 
       {/* GPS Status Card */}
-      <div
-        style={{
-          width: '100%',
-          backgroundColor: '#212631',
-          borderRadius: 10,
-          padding: 12,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-        }}
-      >
+      <div className="card" style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10 }}>
         <span aria-hidden="true" style={{ fontSize: '1.2rem' }}>
           📍
         </span>
         <div>
-          <div style={{ fontWeight: 700, fontSize: '0.8rem', color: '#FFFFFF' }}>Emergency Location Status</div>
-          <div style={{ fontSize: '0.76rem', color: gpsCoords ? '#00E676' : '#FFB300' }}>
+          <div style={{ fontWeight: 700, fontSize: '0.8rem' }}>Emergency Location Status</div>
+          <div style={{ fontSize: '0.76rem', color: gpsCoords ? 'var(--accent)' : 'var(--warn)' }}>
             {gpsCoords
               ? `Lat: ${gpsCoords.latitude.toFixed(5)}, Lon: ${gpsCoords.longitude.toFixed(5)} (±${gpsCoords.accuracy_meters ?? 0}m)`
               : gpsStatus}
@@ -330,25 +388,28 @@ export const SosPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Recent Dispatched SOS List */}
+      {alerts.length > 0 && (
+        <div className="card" style={{ width: '100%' }}>
+          <div style={{ fontWeight: 700, fontSize: '0.84rem', marginBottom: 6 }}>Recent SOS Alerts ({alerts.length})</div>
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {alerts.slice(0, 5).map((a) => (
+              <li key={a.id} style={{ fontSize: '0.78rem', borderBottom: '1px solid var(--border)', paddingBottom: 4 }}>
+                <strong style={{ color: a.status === 'ACTIVE' ? '#FF3B5C' : 'var(--text-muted)' }}>[{a.status}]</strong>{' '}
+                {a.description}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* Cellular SMS Fallback Card */}
-      <div
-        style={{
-          width: '100%',
-          backgroundColor: '#161A22',
-          border: '1px solid #30363D',
-          borderRadius: 10,
-          padding: 14,
-        }}
-      >
-        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#FFFFFF' }}>SMS Emergency Fallback (Cellular)</div>
-        <p style={{ margin: '4px 0 10px', fontSize: '0.75rem', color: '#CBD5E1' }}>
+      <div className="card" style={{ width: '100%' }}>
+        <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>SMS Emergency Fallback (Cellular)</div>
+        <p style={{ margin: '4px 0 10px', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
           If cellular signal is available on mobile, open your SMS app with emergency details prefilled.
         </p>
-        <a
-          href={smsHref}
-          className="btn btn-secondary"
-          style={{ width: '100%', borderColor: '#00E676', color: '#00E676' }}
-        >
+        <a href={smsHref} className="btn btn-secondary" style={{ width: '100%', borderColor: 'var(--accent)', color: 'var(--accent)' }}>
           OPEN IN PHONE SMS APP
         </a>
       </div>
