@@ -1,6 +1,7 @@
 import os
 from functools import lru_cache
 from typing import List
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,9 +15,24 @@ def _default_database_url() -> str:
 def normalize_database_url(url: str) -> str:
     clean = url.strip()
     if clean.startswith("postgres://"):
-        return "postgresql+asyncpg://" + clean[len("postgres://"):]
-    if clean.startswith("postgresql://") and "+asyncpg" not in clean:
-        return "postgresql+asyncpg://" + clean[len("postgresql://"):]
+        clean = "postgresql+asyncpg://" + clean[len("postgres://"):]
+    elif clean.startswith("postgresql://") and "+asyncpg" not in clean:
+        clean = "postgresql+asyncpg://" + clean[len("postgresql://"):]
+
+    if clean.startswith("postgresql+asyncpg://"):
+        parsed = urlparse(clean)
+        params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+        changed = False
+        if "sslmode" in params:
+            sslmode = params.pop("sslmode").lower()
+            if sslmode in ("require", "verify-ca", "verify-full") and "ssl" not in params:
+                params["ssl"] = "require"
+            changed = True
+        if "channel_binding" in params:
+            params.pop("channel_binding")
+            changed = True
+        if changed:
+            clean = urlunparse(parsed._replace(query=urlencode(params)))
     return clean
 
 

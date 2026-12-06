@@ -43,6 +43,18 @@ def test_web_seo_metadata_and_crawl_files():
     assert "greenlet" in reqs
 
 
+def test_normalize_database_url_maps_postgres_and_sslmode():
+    from app.config import normalize_database_url
+
+    normalized = normalize_database_url(
+        "postgres://user:pass@ep-db.neon.tech/itantra?sslmode=require&channel_binding=require"
+    )
+    assert normalized.startswith("postgresql+asyncpg://user:pass@ep-db.neon.tech/itantra?")
+    assert "ssl=require" in normalized
+    assert "sslmode=" not in normalized
+    assert "channel_binding=" not in normalized
+
+
 def test_prerendered_route_html_when_dist_exists():
     if not DIST_DIR.is_dir():
         return
