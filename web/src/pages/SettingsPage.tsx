@@ -156,6 +156,25 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
+  const handleBluetoothSerialConnect = async () => {
+    setSelectedTransport('BLUETOOTH_RFCOMM');
+    if (btPeer) {
+      p2pService.disconnectBluetooth();
+      setScanNote('Disconnected Bluetooth device.');
+      return;
+    }
+    setIsScanning(true);
+    setScanNote('Opening Bluetooth Serial COM Port picker...');
+    try {
+      const paired = await p2pService.connectBluetoothSerial();
+      setScanNote(`Connected to ${paired.name} (115200 baud)`);
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'Bluetooth COM connection cancelled.');
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
   const handleStartScan = async () => {
     if (selectedTransport === 'BLUETOOTH_RFCOMM') {
       await handleBluetoothConnect();
@@ -642,6 +661,24 @@ export const SettingsPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Bluetooth Connection Options (BLE + Classic SPP Serial COM) */}
+      {selectedTransport === 'BLUETOOTH_RFCOMM' && (
+        <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>Direct Bluetooth Options</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            Web Bluetooth scans active BLE devices; on Desktop Chrome/Edge you can also connect a OS-paired Classic Bluetooth SPP Serial COM port:
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" style={{ minHeight: 36, fontSize: '0.76rem' }} onClick={() => void handleBluetoothConnect()}>
+              {btPeer ? 'Disconnect Bluetooth' : 'Pair BLE Device'}
+            </button>
+            <button type="button" className="btn btn-secondary" style={{ minHeight: 36, fontSize: '0.76rem' }} onClick={() => void handleBluetoothSerialConnect()}>
+              Connect Bluetooth COM Port
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Direct Wi-Fi P2P (WebRTC Local Subnet) Pairing */}
       {selectedTransport === 'WIFI_DIRECT' && (

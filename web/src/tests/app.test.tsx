@@ -9,6 +9,7 @@ import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { setApiBaseUrl } from '../services/apiClient';
+import { p2pService } from '../services/p2pTransport';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
 describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
@@ -161,6 +162,22 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
     expect(screen.getByRole('button', { name: /PAIR BT/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create Wi-Fi Pairing Offer/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Use Default/i })).toBeInTheDocument();
+  });
+
+  it('gives clear guidance instead of raw NotFoundError when Bluetooth chooser has no BLE device selected', async () => {
+    const cancelErr = Object.assign(new Error('User cancelled the requestDevice() chooser.'), { name: 'NotFoundError' });
+    const origBt = (navigator as unknown as { bluetooth?: unknown }).bluetooth;
+    Object.defineProperty(navigator, 'bluetooth', {
+      configurable: true,
+      value: {
+        getAvailability: async () => true,
+        requestDevice: async () => {
+          throw cancelErr;
+        },
+      },
+    });
+    await expect(p2pService.connectBluetooth()).rejects.toThrow(/Bluetooth COM Port|Wi-Fi Direct P2P/i);
+    Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: origBt });
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

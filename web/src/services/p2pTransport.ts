@@ -3,6 +3,7 @@ export interface PairedBluetoothPeer {
   name: string;
   gattConnected: boolean;
   uartWritable: boolean;
+  transport?: 'BLE' | 'SERIAL_COM';
 }
 
 export interface WifiP2pStatus {
@@ -85,6 +86,13 @@ function waitForIceGathering(pc: RTCPeerConnection, timeoutMs = 1500): Promise<v
 class HybridBrowserP2pService {
   private bluetoothDevice: NavigatorBluetoothDevice | null = null;
   private bleWriteChar: { writeValue?: (data: BufferSource) => Promise<void> } | null = null;
+  private serialPort: {
+    open: (opts: { baudRate: number }) => Promise<void>;
+    close: () => Promise<void>;
+    writable?: WritableStream<Uint8Array> | null;
+    readable?: ReadableStream<Uint8Array> | null;
+  } | null = null;
+  private serialWriter: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private rtcPeer: RTCPeerConnection | null = null;
   private dataChannel: RTCDataChannel | null = null;
   private broadcastChannel: BroadcastChannel | null = null;
@@ -132,6 +140,11 @@ class HybridBrowserP2pService {
     return Boolean(nav?.bluetooth && typeof nav.bluetooth.requestDevice === 'function');
   }
 
+  isWebSerialSupported(): boolean {
+    const nav = typeof navigator !== 'undefined' ? (navigator as unknown as { serial?: { requestPort?: unknown } }) : undefined;
+    return Boolean(nav?.serial && typeof nav.serial.requestPort === 'function');
+  }
+
   isWebRtcSupported(): boolean {
     return typeof RTCPeerConnection !== 'undefined';
   }
@@ -145,14 +158,42 @@ class HybridBrowserP2pService {
 
     const navBt = (navigator as unknown as {
       bluetooth: {
+        getAvailability?: () => Promise<boolean>;
         requestDevice: (opts: Record<string, unknown>) => Promise<NavigatorBluetoothDevice>;
       };
     }).bluetooth;
 
-    const device = await navBt.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: ['generic_access', 'device_information', 'battery_service', NUS_SERVICE_UUID],
-    });
+    if (typeof navBt.getAvailability === 'function') {
+      try {
+        const available = await navBt.getAvailability();
+        if (!available) {
+          throw new Error(
+            'Bluetooth radio is turned OFF or blocked in your OS/browser permissions. Turn ON Bluetooth and allow browser access.'
+          );
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('turned OFF')) {
+          throw err;
+        }
+      }
+    }
+
+    let device: NavigatorBluetoothDevice;
+    try {
+      device = await navBt.requestDevice({
+        acceptAllDevices: true,
+        optionalServices: ['generic_access', 'device_information', 'battery_service', NUS_SERVICE_UUID],
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotFoundError' || msg.toLowerCase().includes('cancelled')) {
+        throw new Error(
+          'No BLE device selected (chooser closed). Browsers only list active BLE-advertising devices — standard Android phones pair via Classic Bluetooth SPP (use "Bluetooth COM Port" below if paired on Windows, Wi-Fi Direct P2P, or the i-Tantra Android APK).'
+        );
+      }
+      throw err;
+    }
 
     this.bluetoothDevice = device;
     let gattConnected = false;
@@ -201,9 +242,83 @@ class HybridBrowserP2pService {
       name: device.name || `Bluetooth Device (${device.id.slice(0, 6)})`,
       gattConnected,
       uartWritable,
+      transport: 'BLE',
     };
     this.notifyState();
     return this.bluetoothPeer;
+  }
+
+  async connectBluetoothSerial(): Promise<PairedBluetoothPeer> {
+    if (!this.isWebSerialSupported()) {
+      throw new Error(
+        'Bluetooth Serial COM (Web Serial API) is only supported on Desktop Chrome/Edge. On Android, use the i-Tantra Android APK or Wi-Fi Direct P2P.'
+      );
+    }
+    const navSerial = (navigator as unknown as {
+      serial: {
+        requestPort: () => Promise<{
+          open: (opts: { baudRate: number }) => Promise<void>;
+          close: () => Promise<void>;
+          writable?: WritableStream<Uint8Array> | null;
+          readable?: ReadableStream<Uint8Array> | null;
+        }>;
+      };
+    }).serial;
+
+    try {
+      const port = await navSerial.requestPort();
+      await port.open({ baudRate: 115200 });
+      this.serialPort = port;
+      this.serialWriter = port.writable ? port.writable.getWriter() : null;
+      this.bluetoothPeer = {
+        id: `serial-${Date.now()}`,
+        name: 'Bluetooth SPP Serial Port',
+        gattConnected: true,
+        uartWritable: Boolean(this.serialWriter),
+        transport: 'SERIAL_COM',
+      };
+      this.notifyState();
+
+      if (port.readable) {
+        const reader = port.readable.getReader();
+        void (async () => {
+          let buf = '';
+          const decoder = new TextDecoder();
+          try {
+            while (this.serialPort === port) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) {
+                buf += decoder.decode(value, { stream: true });
+                const lines = buf.split('\n');
+                buf = lines.pop() || '';
+                for (const line of lines) {
+                  try {
+                    const pkt = JSON.parse(line.trim()) as P2pPacket;
+                    this.emitPacket(pkt, 'BLUETOOTH');
+                  } catch {
+                    // ignore non-JSON line
+                  }
+                }
+              }
+            }
+          } catch {
+            // port closed
+          } finally {
+            reader.releaseLock();
+          }
+        })();
+      }
+      return this.bluetoothPeer;
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotFoundError') {
+        throw new Error(
+          'No Serial / Bluetooth COM port selected. First pair the remote device in Windows Bluetooth settings (Standard Serial over Bluetooth link), then select that COM port.'
+        );
+      }
+      throw err;
+    }
   }
 
   disconnectBluetooth(): void {
@@ -212,8 +327,16 @@ class HybridBrowserP2pService {
     } catch {
       // ignore
     }
+    try {
+      this.serialWriter?.releaseLock();
+      void this.serialPort?.close();
+    } catch {
+      // ignore
+    }
     this.bluetoothDevice = null;
     this.bleWriteChar = null;
+    this.serialWriter = null;
+    this.serialPort = null;
     this.bluetoothPeer = null;
     this.notifyState();
   }
@@ -342,6 +465,16 @@ class HybridBrowserP2pService {
       try {
         const bytes = new TextEncoder().encode(JSON.stringify(pkt));
         await this.bleWriteChar.writeValue(bytes);
+        sentBle = true;
+      } catch {
+        // ignore
+      }
+    }
+
+    if (this.serialWriter) {
+      try {
+        const line = new TextEncoder().encode(`${JSON.stringify(pkt)}\n`);
+        await this.serialWriter.write(line);
         sentBle = true;
       } catch {
         // ignore
