@@ -1,161 +1,357 @@
-import React, { useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { getStrings } from '../i18n/localization';
 import type { DepartmentId } from '../types';
 
-const DEPTS: DepartmentId[] = ['NDRF', 'MEDICAL', 'FIRE', 'POLICE', 'RAILWAY', 'CIVIL'];
+const DEPT_TARGETS: Array<{ id: DepartmentId; title: string }> = [
+  { id: 'NDRF', title: 'NDRF / Search & Rescue' },
+  { id: 'MEDICAL', title: 'Medical Response' },
+  { id: 'POLICE', title: 'Police' },
+  { id: 'FIRE', title: 'Fire & Disaster' },
+  { id: 'RAILWAY', title: 'Railway Commission' },
+  { id: 'CIVIL', title: 'Civil Defence' },
+];
 
 export const SosPage: React.FC = () => {
-  const { alerts, triggerSos, updateSosStatus, user } = useApp();
-  const [dept, setDept] = useState<DepartmentId>('NDRF');
-  const [emergencyType, setEmergencyType] = useState('RESCUE_EVACUATION');
-  const [description, setDescription] = useState('');
-  const [lat, setLat] = useState('');
-  const [lon, setLon] = useState('');
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const { user, users, alerts, triggerSos, silenceSosAlarm, languageCode } = useApp();
+  const strings = getStrings(languageCode);
 
-  const captureBrowserGps = () => {
-    if (!navigator.geolocation) {
-      setStatusMsg('Geolocation unavailable in this browser.');
+  const [isDirectUserMode, setIsDirectUserMode] = useState(false);
+  const [selectedDeptId, setSelectedDeptId] = useState<DepartmentId>('NDRF');
+  const [customUserId, setCustomUserId] = useState('');
+  const [holdProgress, setHoldProgress] = useState(0);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [gpsCoords, setGpsCoords] = useState<{ latitude: number; longitude: number; accuracy_meters?: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState('Searching for GPS satellites...');
+
+  const timerRef = useRef<number | null>(null);
+  const activeAlerts = alerts.filter((a) => a.status === 'ACTIVE');
+  const isSosActive = activeAlerts.length > 0;
+
+  const effectiveTarget = isDirectUserMode ? customUserId.trim() || null : selectedDeptId;
+  const buttonEnabled = Boolean(effectiveTarget);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS Fix Unavailable');
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLat(pos.coords.latitude.toFixed(6));
-        setLon(pos.coords.longitude.toFixed(6));
-        setStatusMsg('Acquired real browser GPS fix.');
+        setGpsCoords({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          accuracy_meters: Math.round(pos.coords.accuracy),
+        });
+        setGpsStatus('GPS Fixed');
       },
-      (err) => setStatusMsg(`GPS unavailable: ${err.message}`)
+      () => {
+        setGpsStatus('GPS Fix Unavailable');
+      },
+      { enableHighAccuracy: true, timeout: 5000 }
     );
+  }, []);
+
+  const stopHold = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    setHoldProgress(0);
   };
 
-  const handleTrigger = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!description.trim()) return;
-    const parsedLat = Number(lat);
-    const parsedLon = Number(lon);
-    const hasCoords =
-      lat.trim() !== '' &&
-      lon.trim() !== '' &&
-      Number.isFinite(parsedLat) &&
-      Number.isFinite(parsedLon) &&
-      !(parsedLat === 0 && parsedLon === 0);
-
+  const dispatchEmergency = async () => {
+    if (!effectiveTarget) return;
+    setStatusMessage(null);
     await triggerSos({
-      target_department_id: dept,
-      emergency_type: emergencyType,
-      description: description.trim(),
-      location: hasCoords ? { latitude: parsedLat, longitude: parsedLon } : null,
+      target_department_id: isDirectUserMode ? null : selectedDeptId,
+      target_user_id: isDirectUserMode ? customUserId.trim() : null,
+      emergency_type: 'SOS_EMERGENCY',
+      description: `SOS emergency alert sent to ${effectiveTarget}`,
+      location: gpsCoords,
     });
-    setDescription('');
-    setStatusMsg('SOS Emergency alert dispatched.');
+    setStatusMessage(`SOS dispatched to ${effectiveTarget}`);
   };
+
+  const startHold = () => {
+    if (!buttonEnabled || timerRef.current !== null) return;
+    const started = Date.now();
+    timerRef.current = window.setInterval(() => {
+      const pct = Math.min(1, (Date.now() - started) / 2000);
+      setHoldProgress(pct);
+      if (pct >= 1) {
+        stopHold();
+        void dispatchEmergency();
+      }
+    }, 40);
+  };
+
+  const smsLoc = gpsCoords
+    ? `Lat: ${gpsCoords.latitude.toFixed(5)}, Lon: ${gpsCoords.longitude.toFixed(5)} (https://maps.google.com/?q=${gpsCoords.latitude},${gpsCoords.longitude})`
+    : 'Location fix unavailable';
+  const smsBody = `EMERGENCY SOS! I need urgent help.\nName: ${user?.full_name || 'Citizen'}\nBlood: ${user?.blood_group || 'Unknown'}\nTarget: ${effectiveTarget || 'Emergency Response'}\nLocation: ${smsLoc}`;
+  const smsHref = `sms:?body=${encodeURIComponent(smsBody)}`;
+
+  const circumference = 2 * Math.PI * 86;
+  const strokeDashoffset = circumference * (1 - holdProgress);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <h1 style={{ margin: 0, color: 'var(--danger)' }}>Emergency SOS Center</h1>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
+      <div style={{ textAlign: 'center' }}>
+        <h1 style={{ margin: 0, fontSize: '1.35rem', fontWeight: 800, color: '#FF3B5C' }}>
+          {strings.tabSos.toUpperCase()}
+        </h1>
+        <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+          Direct hybrid + offline emergency dispatch
+        </p>
+      </div>
 
-      <form onSubmit={handleTrigger} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
-        <div className="grid-2">
+      {/* Active SOS Red Banner */}
+      {isSosActive && (
+        <div
+          role="alert"
+          style={{
+            width: '100%',
+            backgroundColor: 'rgba(255, 23, 68, 0.2)',
+            border: '1px solid #FF3B5C',
+            borderRadius: 10,
+            padding: 12,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 10,
+          }}
+        >
           <div>
-            <label className="field-label" htmlFor="sos-dept">
-              Target Emergency Department
-            </label>
-            <select id="sos-dept" className="select" value={dept} onChange={(e) => setDept(e.target.value as DepartmentId)}>
-              {DEPTS.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            <div style={{ color: '#FF3B5C', fontWeight: 800, fontSize: '0.9rem' }}>
+              SOS ACTIVE ({activeAlerts.length})
+            </div>
+            <div style={{ fontSize: '0.76rem', color: '#FFFFFF' }}>
+              Emergency alert broadcasting &amp; awaiting response
+            </div>
           </div>
-          <div>
-            <label className="field-label" htmlFor="sos-type">
-              Emergency Category
-            </label>
-            <select id="sos-type" className="select" value={emergencyType} onChange={(e) => setEmergencyType(e.target.value)}>
-              <option value="RESCUE_EVACUATION">Search &amp; Rescue / Evacuation</option>
-              <option value="MEDICAL_TRAUMA">Medical Trauma / Ambulance</option>
-              <option value="FIRE_HAZARD">Fire / Gas Hazard</option>
-              <option value="SECURITY_THREAT">Police / Security Threat</option>
-              <option value="RAILWAY_INCIDENT">Railway Incident</option>
-            </select>
-          </div>
+          <button type="button" className="btn btn-danger" onClick={() => void silenceSosAlarm()}>
+            SILENCE / STOP
+          </button>
         </div>
+      )}
 
-        <div>
-          <label className="field-label" htmlFor="sos-desc">
-            Emergency Details
-          </label>
-          <textarea
-            id="sos-desc"
-            className="textarea"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe emergency, number of people affected, and landmarks..."
-            required
+      {/* Big Circular Hold-2s SOS Button (matches SosScreen.kt) */}
+      <button
+        type="button"
+        disabled={!buttonEnabled}
+        onPointerDown={startHold}
+        onPointerUp={stopHold}
+        onPointerLeave={stopHold}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) startHold();
+        }}
+        onKeyUp={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') stopHold();
+        }}
+        aria-label={strings.holdSosBtn}
+        style={{
+          position: 'relative',
+          width: 192,
+          height: 192,
+          borderRadius: 999,
+          border: 'none',
+          backgroundColor: !buttonEnabled ? '#334155' : isSosActive ? 'rgba(255, 23, 68, 0.35)' : '#161A22',
+          color: '#FFFFFF',
+          cursor: buttonEnabled ? 'pointer' : 'not-allowed',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 12,
+        }}
+      >
+        <svg
+          width="192"
+          height="192"
+          viewBox="0 0 192 192"
+          style={{ position: 'absolute', inset: 0, transform: 'rotate(-90deg)' }}
+          aria-hidden="true"
+        >
+          <circle cx="96" cy="96" r="86" stroke="#FF3B5C" strokeWidth="6" fill="none" opacity="0.35" />
+          <circle
+            cx="96"
+            cy="96"
+            r="86"
+            stroke="#FFFFFF"
+            strokeWidth="8"
+            fill="none"
+            strokeDasharray={circumference}
+            strokeDashoffset={strokeDashoffset}
+            strokeLinecap="round"
           />
+        </svg>
+        <span style={{ fontSize: '2rem', lineHeight: 1 }} aria-hidden="true">
+          🔴
+        </span>
+        <span style={{ fontWeight: 800, fontSize: '0.92rem', marginTop: 6, textAlign: 'center' }}>
+          {isSosActive ? 'SOS ACTIVE' : strings.holdSosBtn.toUpperCase()}
+        </span>
+        {effectiveTarget && (
+          <span style={{ fontSize: '0.75rem', color: '#00E676', fontWeight: 700, marginTop: 2 }}>
+            To: {effectiveTarget}
+          </span>
+        )}
+      </button>
+
+      {statusMessage && (
+        <div role="status" style={{ color: '#00E676', fontWeight: 700, fontSize: '0.85rem' }}>
+          {statusMessage}
+        </div>
+      )}
+
+      {/* Target Mode Selector */}
+      <div style={{ width: '100%' }}>
+        <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: 8 }}>Select Emergency Recipient Target:</div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+          <button
+            type="button"
+            onClick={() => setIsDirectUserMode(false)}
+            style={{
+              height: 40,
+              borderRadius: 8,
+              border: 'none',
+              backgroundColor: !isDirectUserMode ? '#DC2626' : '#212631',
+              color: '#FFFFFF',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Department
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsDirectUserMode(true)}
+            style={{
+              height: 40,
+              borderRadius: 8,
+              border: 'none',
+              backgroundColor: isDirectUserMode ? '#DC2626' : '#212631',
+              color: '#FFFFFF',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Direct User ID
+          </button>
         </div>
 
-        <div className="grid-3">
-          <div>
-            <label className="field-label" htmlFor="sos-lat">
-              Latitude (optional)
-            </label>
-            <input id="sos-lat" className="input" value={lat} onChange={(e) => setLat(e.target.value)} placeholder="e.g. 28.5672" />
+        {!isDirectUserMode ? (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {DEPT_TARGETS.map((dept) => {
+              const isSelected = selectedDeptId === dept.id;
+              return (
+                <button
+                  key={dept.id}
+                  type="button"
+                  onClick={() => setSelectedDeptId(dept.id)}
+                  style={{
+                    minHeight: 52,
+                    borderRadius: 8,
+                    backgroundColor: isSelected ? '#8B0000' : '#161A22',
+                    border: `${isSelected ? 2 : 1}px solid ${isSelected ? '#FF3B5C' : '#30363D'}`,
+                    color: '#FFFFFF',
+                    fontSize: '0.78rem',
+                    fontWeight: isSelected ? 700 : 500,
+                    padding: '6px 8px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {dept.title}
+                </button>
+              );
+            })}
           </div>
-          <div>
-            <label className="field-label" htmlFor="sos-lon">
-              Longitude (optional)
-            </label>
-            <input id="sos-lon" className="input" value={lon} onChange={(e) => setLon(e.target.value)} placeholder="e.g. 77.2100" />
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-            <button type="button" className="btn btn-secondary" onClick={captureBrowserGps} style={{ width: '100%' }}>
-              Use Browser GPS
-            </button>
-          </div>
-        </div>
-
-        {statusMsg && <div role="status" className="badge badge-info">{statusMsg}</div>}
-
-        <button type="submit" className="btn btn-danger" disabled={!description.trim()}>
-          <AlertTriangle size={18} aria-hidden="true" />
-          <span>DISPATCH EMERGENCY SOS</span>
-        </button>
-      </form>
-
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>SOS Alert Feed ({alerts.length})</h2>
-        {alerts.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)' }}>No SOS alerts recorded.</p>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {alerts.map((a) => (
-              <article key={a.id} className="card" style={{ background: 'var(--surface-alt)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <strong>
-                    [{a.target_department_id || 'ALL'}] {a.emergency_type}
-                  </strong>
-                  <span className={`badge ${a.status === 'ACTIVE' ? 'badge-danger' : 'badge-ok'}`}>{a.status}</span>
-                </div>
-                <p>{a.description}</p>
-                {a.latitude != null && a.longitude != null && (
-                  <p style={{ color: 'var(--info)', fontSize: '0.85rem' }}>
-                    Coordinates: {a.latitude.toFixed(5)}, {a.longitude.toFixed(5)}
-                  </p>
-                )}
-                {(user?.role === 'DEPARTMENT' || user?.is_admin) && a.status === 'ACTIVE' && (
-                  <button type="button" className="btn btn-primary" onClick={() => void updateSosStatus(a.id, 'ACKNOWLEDGED')}>
-                    Acknowledge
+          <div style={{ backgroundColor: '#212631', borderRadius: 10, padding: 12 }}>
+            <label htmlFor="sos-direct-id" style={{ display: 'block', fontSize: '0.78rem', color: '#CBD5E1', marginBottom: 6 }}>
+              Enter Recipient User / Device ID:
+            </label>
+            <input
+              id="sos-direct-id"
+              className="input"
+              value={customUserId}
+              onChange={(e) => setCustomUserId(e.target.value)}
+              placeholder="e.g. USER-02 or username"
+            />
+            {users.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {users.slice(0, 6).map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => setCustomUserId(u.id)}
+                    style={{
+                      backgroundColor: '#161A22',
+                      border: '1px solid #30363D',
+                      borderRadius: 6,
+                      padding: '3px 8px',
+                      color: '#00E676',
+                      fontSize: '0.75rem',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {u.username}
                   </button>
-                )}
-              </article>
-            ))}
+                ))}
+              </div>
+            )}
           </div>
         )}
-      </section>
+      </div>
+
+      {/* GPS Status Card */}
+      <div
+        style={{
+          width: '100%',
+          backgroundColor: '#212631',
+          borderRadius: 10,
+          padding: 12,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+        }}
+      >
+        <span aria-hidden="true" style={{ fontSize: '1.2rem' }}>
+          📍
+        </span>
+        <div>
+          <div style={{ fontWeight: 700, fontSize: '0.8rem', color: '#FFFFFF' }}>Emergency Location Status</div>
+          <div style={{ fontSize: '0.76rem', color: gpsCoords ? '#00E676' : '#FFB300' }}>
+            {gpsCoords
+              ? `Lat: ${gpsCoords.latitude.toFixed(5)}, Lon: ${gpsCoords.longitude.toFixed(5)} (±${gpsCoords.accuracy_meters ?? 0}m)`
+              : gpsStatus}
+          </div>
+        </div>
+      </div>
+
+      {/* Cellular SMS Fallback Card */}
+      <div
+        style={{
+          width: '100%',
+          backgroundColor: '#161A22',
+          border: '1px solid #30363D',
+          borderRadius: 10,
+          padding: 14,
+        }}
+      >
+        <div style={{ fontWeight: 700, fontSize: '0.84rem', color: '#FFFFFF' }}>SMS Emergency Fallback (Cellular)</div>
+        <p style={{ margin: '4px 0 10px', fontSize: '0.75rem', color: '#CBD5E1' }}>
+          If cellular signal is available on mobile, open your SMS app with emergency details prefilled.
+        </p>
+        <a
+          href={smsHref}
+          className="btn btn-secondary"
+          style={{ width: '100%', borderColor: '#00E676', color: '#00E676' }}
+        >
+          OPEN IN PHONE SMS APP
+        </a>
+      </div>
     </div>
   );
 };

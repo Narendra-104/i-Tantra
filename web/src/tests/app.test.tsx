@@ -2,12 +2,30 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AppProvider } from '../context/AppContext';
+import { Layout } from '../components/Layout';
 import { LandingPage } from '../pages/LandingPage';
+import { LanguagePage } from '../pages/LanguagePage';
 import { LoginPage } from '../pages/LoginPage';
 import { RegisterPage } from '../pages/RegisterPage';
 import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
 
 describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
+  it('renders pre-login Language Selection screen matching Android LanguageScreen (11 languages)', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <LanguagePage />
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByText('Select Language')).toBeInTheDocument();
+    expect(screen.getByText('नमस्ते')).toBeInTheDocument();
+    expect(screen.getByText('Hello')).toBeInTheDocument();
+    expect(screen.getByText('नमस्कार')).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')).toHaveLength(11);
+    expect(screen.getByRole('button', { name: /Next/i })).toBeInTheDocument();
+  });
+
   it('renders landing overview page with semantic heading and auth links', () => {
     render(
       <MemoryRouter>
@@ -76,6 +94,30 @@ describe('i-Tantra Hybrid Web UI & Offline Fallback', () => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
     fetchSpy.mockRestore();
+  });
+
+  it('renders Android 5-tab Bottom Navigation and Profile Menu items inside Layout', () => {
+    render(
+      <AppProvider>
+        <MemoryRouter>
+          <Layout>
+            <div>Body Content</div>
+          </Layout>
+        </MemoryRouter>
+      </AppProvider>
+    );
+    expect(screen.getByRole('link', { name: 'Audio' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Dial' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'SOS' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Track Me' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chats' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profile' }));
+    expect(screen.getByRole('menuitem', { name: 'My Profile' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'SOS History' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Department Inbox' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Link & Network Settings' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Manage Languages' })).toBeInTheDocument();
   });
 
   it('distinguishes server acceptance from device delivery and read badges', () => {

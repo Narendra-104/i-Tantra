@@ -1,30 +1,18 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, Server, Signal, User as UserIcon } from 'lucide-react';
+import { Eye, EyeOff, Globe, Lock, Server, Signal, User as UserIcon } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { SUPPORTED_LANGUAGES, getStrings } from '../i18n/localization';
 
 const BRAND_NAVY = '#0F1E36';
 const BRAND_ORANGE = '#C07D3E';
 const TEXT_MUTED = '#64748B';
 const BORDER = '#E2E8F0';
 
-const LANGUAGES = [
-  { code: 'hi', label: 'हिन्दी (Hindi)' },
-  { code: 'en', label: 'English' },
-  { code: 'bn', label: 'বাংলা (Bengali)' },
-  { code: 'ta', label: 'தமிழ் (Tamil)' },
-  { code: 'te', label: 'తెలుగు (Telugu)' },
-  { code: 'mr', label: 'मराठी (Marathi)' },
-  { code: 'gu', label: 'ગુજરાતી (Gujarati)' },
-  { code: 'kn', label: 'ಕನ್ನಡ (Kannada)' },
-  { code: 'ml', label: 'മലയാളം (Malayalam)' },
-  { code: 'pa', label: 'ਪੰਜਾਬੀ (Punjabi)' },
-  { code: 'or', label: 'ଓଡ଼ିଆ (Odia)' },
-];
-
 export const LoginPage: React.FC = () => {
   const { login, backendReachable, backendUrl, updateBackendUrl, languageCode, setLanguageCode } = useApp();
   const navigate = useNavigate();
+  const strings = getStrings(languageCode);
 
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
@@ -74,7 +62,25 @@ export const LoginPage: React.FC = () => {
       }}
     >
       <div style={{ width: '100%', maxWidth: 440, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <div style={{ alignSelf: 'flex-end', marginBottom: '0.75rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div style={{ width: '100%', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
+          <Link
+            to="/language"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '0.35rem 0.65rem',
+              borderRadius: 8,
+              border: `1px solid ${BORDER}`,
+              backgroundColor: '#FFFFFF',
+              color: BRAND_NAVY,
+              fontSize: '0.8rem',
+              fontWeight: 600,
+            }}
+          >
+            <Globe size={14} aria-hidden="true" />
+            <span>{strings.selectLanguageTitle}</span>
+          </Link>
           <label htmlFor="login-lang" className="sr-only">
             Choose App Language
           </label>
@@ -91,23 +97,23 @@ export const LoginPage: React.FC = () => {
               fontSize: '0.82rem',
             }}
           >
-            {LANGUAGES.map((l) => (
+            {SUPPORTED_LANGUAGES.map((l) => (
               <option key={l.code} value={l.code}>
-                {l.label}
+                {l.nativeName} ({l.displayName})
               </option>
             ))}
           </select>
         </div>
 
-        <h1 style={{ fontSize: '2rem', fontWeight: 800, color: BRAND_NAVY, margin: 0 }}>i-Tantra</h1>
+        <h1 style={{ fontSize: '2rem', fontWeight: 800, color: BRAND_NAVY, margin: 0 }}>{strings.appTitle}</h1>
         <p style={{ fontSize: '0.85rem', marginTop: 4, marginBottom: '1.75rem' }}>
           <span style={{ color: '#334155', fontWeight: 500 }}>Stay Connected. </span>
           <span style={{ color: BRAND_ORANGE, fontWeight: 700 }}>Stay Safe.</span>
         </p>
 
-        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: BRAND_NAVY, margin: 0 }}>Welcome Back</h2>
+        <h2 style={{ fontSize: '1.5rem', fontWeight: 700, color: BRAND_NAVY, margin: 0 }}>{strings.welcomeBack}</h2>
         <p style={{ fontSize: '0.85rem', color: TEXT_MUTED, marginTop: 4, marginBottom: '1.5rem' }}>
-          Sign in to access your offline network
+          {strings.signInToAccess}
         </p>
 
         <section
@@ -124,7 +130,7 @@ export const LoginPage: React.FC = () => {
           <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
             <div>
               <label htmlFor="login-identifier" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                Mobile Number or User ID
+                {strings.mobileOrUserId}
               </label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <UserIcon size={17} color={TEXT_MUTED} style={{ position: 'absolute', left: 12 }} aria-hidden="true" />
@@ -154,7 +160,7 @@ export const LoginPage: React.FC = () => {
 
             <div>
               <label htmlFor="login-password" style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#334155', marginBottom: 4 }}>
-                Password
+                {strings.passwordLabel}
               </label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <Lock size={17} color={TEXT_MUTED} style={{ position: 'absolute', left: 12 }} aria-hidden="true" />
@@ -212,7 +218,7 @@ export const LoginPage: React.FC = () => {
                 onClick={() => setShowForgotDialog(true)}
                 style={{ background: 'transparent', border: 'none', color: BRAND_ORANGE, fontWeight: 700, cursor: 'pointer', padding: 0 }}
               >
-                Forgot Password?
+                {strings.forgotPassword}
               </button>
             </div>
 

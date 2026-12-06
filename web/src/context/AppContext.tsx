@@ -12,11 +12,13 @@ import {
   saveMessagesLocal,
 } from '../database/indexedDb';
 import { ApiError, apiClient, getApiBaseUrl, setApiBaseUrl } from '../services/apiClient';
+import { speakBrowserTts, stopBrowserTts } from '../i18n/localization';
 import { wsService } from '../services/wsClient';
 import type {
   AppNotificationItem,
   Department,
   DepartmentId,
+  LocationUpdate,
   Message,
   PendingOutboundMessage,
   Priority,
@@ -61,11 +63,19 @@ interface AppContextValue {
   toggleTheme: () => void;
   languageCode: string;
   setLanguageCode: (code: string) => void;
+  languageConfirmed: boolean;
+  confirmLanguageSelection: () => void;
+  autoTtsEnabled: boolean;
+  toggleAutoTts: () => void;
+  isTtsSpeaking: boolean;
+  speakText: (text: string, langOverride?: string) => void;
+  stopTts: () => void;
   departments: Department[];
   users: User[];
   onlineUserIds: Set<string>;
   messages: Message[];
   alerts: SosAlert[];
+  trackedLocations: LocationUpdate[];
   notifications: AppNotificationItem[];
   pendingCount: number;
   announcement: string;
@@ -83,11 +93,23 @@ interface AppContextValue {
   }) => Promise<void>;
   triggerSos: (params: {
     target_department_id?: DepartmentId | null;
+    target_user_id?: string | null;
     emergency_type: string;
     description: string;
     location?: { latitude: number; longitude: number; accuracy_meters?: number } | null;
   }) => Promise<void>;
   updateSosStatus: (alertId: string, status: SosAlert['status']) => Promise<void>;
+  silenceSosAlarm: () => Promise<void>;
+  sendLocationBeacon: (params: {
+    target?: string;
+    latitude: number;
+    longitude: number;
+    accuracy_meters?: number;
+    is_emergency?: boolean;
+  }) => Promise<void>;
+  dismissNotification: (id: string) => void;
+  clearNotifications: () => void;
+  updateLocalProfile: (patch: Partial<User>) => void;
   syncNow: () => Promise<void>;
 }
 
@@ -102,15 +124,91 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [backendUrl, setBackendUrlState] = useState(getApiBaseUrl());
   const [wsConnected, setWsConnected] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  const [languageCode, setLanguageCode] = useState('en');
+  const [languageCode, setLanguageCodeState] = useState<string>(() => {
+    try {
+      return localStorage.getItem('itantra_language') || 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const [languageConfirmed, setLanguageConfirmed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('itantra_lang_confirmed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [autoTtsEnabled, setAutoTtsEnabled] = useState(true);
+  const [isTtsSpeaking, setIsTtsSpeaking] = useState(false);
   const [departments, setDepartments] = useState<Department[]>(DEFAULT_DEPARTMENTS);
   const [users, setUsers] = useState<User[]>([]);
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [messages, setMessages] = useState<Message[]>([]);
   const [alerts, setAlerts] = useState<SosAlert[]>([]);
+  const [trackedLocations, setTrackedLocations] = useState<LocationUpdate[]>([]);
   const [notifications, setNotifications] = useState<AppNotificationItem[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [announcement, setAnnouncement] = useState('');
+
+  const setLanguageCode = useCallback((code: string) => {
+    setLanguageCodeState(code);
+    try {
+      localStorage.setItem('itantra_language', code);
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const confirmLanguageSelection = useCallback(() => {
+    setLanguageConfirmed(true);
+    try {
+      sessionStorage.setItem('itantra_lang_confirmed', '1');
+    } catch {
+      // ignore storage failure
+    }
+  }, []);
+
+  const toggleAutoTts = useCallback(() => {
+    setAutoTtsEnabled((prev) => !prev);
+  }, []);
+
+  const speakText = useCallback(
+    (text: string, langOverride?: string) => {
+      speakBrowserTts(text, langOverride || languageCode, {
+        onStart: () => setIsTtsSpeaking(true),
+        onEnd: () => setIsTtsSpeaking(false),
+        onError: () => setIsTtsSpeaking(false),
+      });
+    },
+    [languageCode]
+  );
+
+  const stopTts = useCallback(() => {
+    stopBrowserTts();
+    setIsTtsSpeaking(false);
+  }, []);
+
+  const pushNotification = useCallback((item: Omit<AppNotificationItem, 'id' | 'created_at' | 'is_read'>) => {
+    const newItem: AppNotificationItem = {
+      ...item,
+      id: crypto.randomUUID(),
+      is_read: false,
+      created_at: new Date().toISOString(),
+    };
+    setNotifications((prev) => [newItem, ...prev].slice(0, 60));
+  }, []);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  }, []);
+
+  const clearNotifications = useCallback(() => {
+    setNotifications([]);
+  }, []);
+
+  const updateLocalProfile = useCallback((patch: Partial<User>) => {
+    setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -268,6 +366,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (incoming.sender_id !== user.id) {
           wsService.send({ event: 'message.delivered', message_id: incoming.id });
           setAnnouncement(`New ${incoming.priority} message from ${incoming.sender_name || incoming.sender_id}`);
+          pushNotification({
+            user_id: user.id,
+            category: incoming.priority === 'SOS' ? 'SOS' : 'CHAT',
+            title: `${incoming.sender_name || incoming.sender_id}`,
+            body: incoming.content,
+            reference_id: incoming.id,
+          });
+          if (autoTtsEnabled) {
+            speakText(incoming.content, incoming.language || languageCode);
+          }
         }
       } else if (name === 'message.delivered' || name === 'message.read') {
         const msgId = String(evt.message_id || '');
@@ -283,13 +391,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void saveAlertsLocal(next);
           return next;
         });
+        if (name === 'sos.created') {
+          pushNotification({
+            user_id: user.id,
+            category: 'SOS',
+            title: `SOS • ${alertObj.target_department_id || 'EMERGENCY'}`,
+            body: alertObj.description,
+            reference_id: alertObj.id,
+          });
+        }
+      } else if (name === 'location.updated' && evt.location) {
+        const loc = evt.location as LocationUpdate;
+        setTrackedLocations((prev) => [loc, ...prev.filter((l) => l.user_id !== loc.user_id)]);
       }
     });
     return () => {
       unsub();
       wsService.disconnect();
     };
-  }, [backendReachable, isLocalOfflineSession, refreshData, syncNow, user]);
+  }, [autoTtsEnabled, backendReachable, isLocalOfflineSession, languageCode, pushNotification, refreshData, speakText, syncNow, user]);
 
   const register = useCallback(async (payload: ExtendedRegisterInput): Promise<{ mode: 'cloud' | 'local' }> => {
     // Always store salted PBKDF2 local account copy in IndexedDB (matches Android offline-first auth)
@@ -481,6 +601,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const triggerSos = useCallback(
     async (params: {
       target_department_id?: DepartmentId | null;
+      target_user_id?: string | null;
       emergency_type: string;
       description: string;
       location?: { latitude: number; longitude: number; accuracy_meters?: number } | null;
@@ -491,13 +612,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           id: crypto.randomUUID(),
           sender_id: user.id,
           sender_name: user.full_name,
-          target_department_id: params.target_department_id ?? 'NDRF',
+          target_department_id: params.target_department_id ?? null,
+          target_user_id: params.target_user_id ?? null,
           emergency_type: params.emergency_type,
           description: params.description,
           severity: 'CRITICAL',
           status: 'ACTIVE',
           latitude: params.location?.latitude ?? null,
           longitude: params.location?.longitude ?? null,
+          accuracy_meters: params.location?.accuracy_meters ?? null,
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
@@ -506,16 +629,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void saveAlertsLocal(next);
           return next;
         });
+        pushNotification({
+          user_id: user.id,
+          category: 'SOS',
+          title: `SOS • ${params.target_department_id || params.target_user_id || 'EMERGENCY'}`,
+          body: params.description,
+          reference_id: localAlert.id,
+        });
         await sendHybridMessage({
           content: `[${params.emergency_type}] ${params.description}`,
-          department_id: params.target_department_id ?? 'NDRF',
+          receiver_id: params.target_user_id ?? null,
+          department_id: params.target_department_id ?? null,
           priority: 'SOS',
           location: params.location,
         });
         return;
       }
       const created = await apiClient.createSos({
-        ...params,
+        target_department_id: params.target_department_id ?? null,
+        emergency_type: params.emergency_type,
+        description: params.description,
+        location: params.location,
         severity: 'CRITICAL',
       });
       setAlerts((prev) => {
@@ -525,19 +659,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       await refreshData();
     },
-    [backendReachable, isLocalOfflineSession, refreshData, sendHybridMessage, user]
+    [backendReachable, isLocalOfflineSession, pushNotification, refreshData, sendHybridMessage, user]
   );
 
   const updateSosStatus = useCallback(
     async (alertId: string, status: SosAlert['status']) => {
       if (isLocalOfflineSession || !backendReachable) {
-        setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, status } : a)));
+        setAlerts((prev) => {
+          const next = prev.map((a) => (a.id === alertId ? { ...a, status } : a));
+          void saveAlertsLocal(next);
+          return next;
+        });
         return;
       }
       const updated = await apiClient.updateSosStatus(alertId, status);
       setAlerts((prev) => prev.map((a) => (a.id === updated.id ? updated : a)));
     },
     [backendReachable, isLocalOfflineSession]
+  );
+
+  const silenceSosAlarm = useCallback(async () => {
+    stopTts();
+    const mineActive = alerts.filter((a) => a.status === 'ACTIVE');
+    for (const a of mineActive) {
+      try {
+        await updateSosStatus(a.id, 'CANCELLED');
+      } catch {
+        // best-effort cancel
+      }
+    }
+    setAlerts((prev) => {
+      const next = prev.map((a) => (a.status === 'ACTIVE' ? { ...a, status: 'CANCELLED' as const } : a));
+      void saveAlertsLocal(next);
+      return next;
+    });
+  }, [alerts, stopTts, updateSosStatus]);
+
+  const sendLocationBeacon = useCallback(
+    async (params: {
+      target?: string;
+      latitude: number;
+      longitude: number;
+      accuracy_meters?: number;
+      is_emergency?: boolean;
+    }) => {
+      if (!user) return;
+      const update: LocationUpdate = {
+        id: crypto.randomUUID(),
+        user_id: user.id,
+        latitude: params.latitude,
+        longitude: params.longitude,
+        accuracy_meters: params.accuracy_meters ?? null,
+        is_emergency: Boolean(params.is_emergency),
+        shared_with_user_id: params.target && params.target !== 'GLOBAL' && params.target !== 'ALL' ? params.target : null,
+        recorded_at: new Date().toISOString(),
+      };
+      setTrackedLocations((prev) => [update, ...prev.filter((l) => l.user_id !== user.id)]);
+      if (!navigator.onLine || isLocalOfflineSession || !backendReachable) {
+        return;
+      }
+      try {
+        await apiClient.shareLocation({
+          latitude: params.latitude,
+          longitude: params.longitude,
+          accuracy_meters: params.accuracy_meters,
+          is_emergency: Boolean(params.is_emergency),
+          shared_with_user_id: update.shared_with_user_id || undefined,
+        });
+      } catch {
+        // retain local beacon state
+      }
+    },
+    [backendReachable, isLocalOfflineSession, user]
   );
 
   return (
@@ -555,11 +748,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleTheme,
         languageCode,
         setLanguageCode,
+        languageConfirmed,
+        confirmLanguageSelection,
+        autoTtsEnabled,
+        toggleAutoTts,
+        isTtsSpeaking,
+        speakText,
+        stopTts,
         departments,
         users,
         onlineUserIds,
         messages,
         alerts,
+        trackedLocations,
         notifications,
         pendingCount,
         announcement,
@@ -570,6 +771,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sendHybridMessage,
         triggerSos,
         updateSosStatus,
+        silenceSosAlarm,
+        sendLocationBeacon,
+        dismissNotification,
+        clearNotifications,
+        updateLocalProfile,
         syncNow,
       }}
     >

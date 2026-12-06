@@ -1,78 +1,223 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { ArrowLeft, Bell, Send, Volume2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
-import { PriorityBadge } from '../components/StatusBadge';
+import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
+import type { DepartmentId } from '../types';
+
+const FILTER_OPTIONS: Array<'ALL' | DepartmentId> = ['ALL', 'NDRF', 'MEDICAL', 'POLICE', 'FIRE', 'RAILWAY', 'CIVIL'];
 
 export const DepartmentDashboardPage: React.FC = () => {
-  const { user, alerts, messages, updateSosStatus } = useApp();
-  const myDept = user?.department_id;
-  const deptAlerts = alerts.filter((a) => !myDept || a.target_department_id === myDept || !a.target_department_id);
-  const deptMessages = messages.filter((m) => !myDept || m.department_id === myDept);
+  const { user, alerts, messages, sendHybridMessage, updateSosStatus, silenceSosAlarm, speakText, languageCode } = useApp();
+  const navigate = useNavigate();
+
+  const [selectedFilter, setSelectedFilter] = useState<'ALL' | DepartmentId>(
+    (user?.department_id as DepartmentId) || 'ALL'
+  );
+  const [replyText, setReplyText] = useState('');
+  const [replyTargetId, setReplyTargetId] = useState<string | null>(null);
+
+  const activeSosAlerts = alerts.filter((a) => a.status === 'ACTIVE');
+
+  const deptAlerts = alerts.filter(
+    (a) => selectedFilter === 'ALL' || a.target_department_id === selectedFilter
+  );
+  const deptMessages = messages.filter(
+    (m) => selectedFilter === 'ALL' || m.department_id === selectedFilter || m.receiver_id === selectedFilter
+  );
+
+  const handleReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyText.trim()) return;
+    await sendHybridMessage({
+      content: replyText.trim(),
+      receiver_id: replyTargetId,
+      department_id: selectedFilter === 'ALL' ? null : selectedFilter,
+      priority: 'URGENT',
+    });
+    setReplyText('');
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <h1 style={{ margin: 0 }}>Department Dispatch Desk {myDept ? `(${myDept})` : ''}</h1>
-
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Incoming Department SOS Alerts ({deptAlerts.length})</h2>
-        {deptAlerts.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)' }}>No SOS alerts assigned to your department.</p>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {deptAlerts.map((a) => (
-              <article key={a.id} className="card" style={{ background: 'var(--surface-alt)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <div>
-                    <strong>{a.emergency_type}</strong> — from {a.sender_name || a.sender_id}
-                  </div>
-                  <span className={`badge ${a.status === 'ACTIVE' ? 'badge-danger' : 'badge-ok'}`}>{a.status}</span>
-                </div>
-                <p style={{ margin: '0.5rem 0' }}>{a.description}</p>
-                {a.latitude != null && a.longitude != null && (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--info)' }}>
-                    GPS: {a.latitude.toFixed(5)}, {a.longitude.toFixed(5)}
-                  </p>
-                )}
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  {a.status === 'ACTIVE' && (
-                    <button type="button" className="btn btn-primary" onClick={() => void updateSosStatus(a.id, 'ACKNOWLEDGED')}>
-                      Acknowledge SOS
-                    </button>
-                  )}
-                  {(a.status === 'ACTIVE' || a.status === 'ACKNOWLEDGED') && (
-                    <button type="button" className="btn btn-secondary" onClick={() => void updateSosStatus(a.id, 'DISPATCHED')}>
-                      Mark Dispatched
-                    </button>
-                  )}
-                  {a.status !== 'RESOLVED' && (
-                    <button type="button" className="btn btn-secondary" onClick={() => void updateSosStatus(a.id, 'RESOLVED')}>
-                      Resolve
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+      {/* Header matching ReceiverScreen.kt */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button
+          type="button"
+          aria-label="Back"
+          onClick={() => navigate(-1)}
+          style={{ background: 'transparent', border: 'none', color: 'var(--text)', cursor: 'pointer', padding: 4 }}
+        >
+          <ArrowLeft size={20} />
+        </button>
+        <div>
+          <h1 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>DEPARTMENT INBOX</h1>
+          <div style={{ fontSize: '0.72rem', color: '#00E676' }}>
+            Identity: {user?.role} | Bound Dept: {user?.department_id || 'None (User)'}
           </div>
-        )}
-      </section>
+        </div>
+      </div>
 
-      <section className="card">
-        <h2 style={{ marginTop: 0 }}>Department Messages ({deptMessages.length})</h2>
+      {activeSosAlerts.length > 0 && (
+        <div
+          role="alert"
+          style={{
+            backgroundColor: 'rgba(255, 23, 68, 0.2)',
+            border: '1px solid #FF3B5C',
+            borderRadius: 8,
+            padding: '10px 12px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}
+        >
+          <div>
+            <div style={{ color: '#FF3B5C', fontWeight: 800, fontSize: '0.84rem' }}>
+              🚨 EMERGENCY ALARM ACTIVE ({activeSosAlerts.length})
+            </div>
+            <div style={{ fontSize: '0.74rem', color: '#FFFFFF' }}>High priority SOS awaiting acknowledgment</div>
+          </div>
+          <button type="button" className="btn btn-danger" onClick={() => void silenceSosAlarm()}>
+            SILENCE
+          </button>
+        </div>
+      )}
+
+      {/* Horizontal Department Filter Pills */}
+      <div>
+        <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+          Active Department Filter:
+        </div>
+        <div style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 4 }}>
+          {FILTER_OPTIONS.map((dept) => {
+            const isSelected = selectedFilter === dept;
+            return (
+              <button
+                key={dept}
+                type="button"
+                onClick={() => setSelectedFilter(dept)}
+                style={{
+                  padding: '6px 12px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: isSelected ? '#00E676' : '#212631',
+                  color: isSelected ? '#161A22' : '#FFFFFF',
+                  fontSize: '0.76rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {dept}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active SOS Requests */}
+      {deptAlerts.length > 0 && (
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h2 style={{ margin: 0, fontSize: '0.95rem', color: '#FF3B5C' }}>SOS Emergency Queue ({deptAlerts.length})</h2>
+          {deptAlerts.map((alert) => (
+            <div key={alert.id} style={{ backgroundColor: '#212631', borderRadius: 8, padding: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                <strong style={{ color: '#FFFFFF' }}>
+                  {alert.emergency_type} • {alert.target_department_id || alert.target_user_id || 'ALL'}
+                </strong>
+                <span className="badge badge-danger">{alert.status}</span>
+              </div>
+              <p style={{ margin: '4px 0', fontSize: '0.84rem', color: '#E2E8F0' }}>{alert.description}</p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
+                  onClick={() => speakText(alert.description, languageCode)}
+                >
+                  <Volume2 size={13} aria-hidden="true" />
+                  <span>Speak</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
+                  onClick={() => void updateSosStatus(alert.id, 'ACKNOWLEDGED')}
+                >
+                  Acknowledge
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
+                  onClick={() => void updateSosStatus(alert.id, 'DISPATCHED')}
+                >
+                  Dispatch
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ minHeight: 32, padding: '2px 8px', fontSize: '0.75rem' }}
+                  onClick={() => void updateSosStatus(alert.id, 'RESOLVED')}
+                >
+                  Resolve
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Department Messages List */}
+      <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <h2 style={{ margin: 0, fontSize: '0.95rem' }}>Incoming Packets ({deptMessages.length})</h2>
         {deptMessages.length === 0 ? (
-          <p style={{ color: 'var(--text-muted)' }}>No department messages yet.</p>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.84rem', textAlign: 'center', margin: '1rem 0' }}>
+            No incoming requests{selectedFilter !== 'ALL' ? ` for ${selectedFilter}` : ''}.
+          </p>
         ) : (
-          <ul style={{ listStyle: 'none', padding: 0, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-            {deptMessages.map((m) => (
-              <li key={m.idempotency_key} style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.45rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>{m.sender_name || m.sender_id}</strong>
-                  <PriorityBadge priority={m.priority} />
+          deptMessages.map((msg) => (
+            <div
+              key={msg.idempotency_key}
+              onClick={() => setReplyTargetId(msg.sender_id)}
+              style={{
+                backgroundColor: '#212631',
+                borderRadius: 8,
+                padding: 10,
+                border: replyTargetId === msg.sender_id ? '1px solid #00E676' : '1px solid transparent',
+                cursor: 'pointer',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.84rem', color: '#00E676' }}>
+                  <Bell size={13} aria-hidden="true" />
+                  <span>{msg.sender_name || msg.sender_id}</span>
+                </span>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <PriorityBadge priority={msg.priority} />
+                  <DeliveryBadge status={msg.status} />
                 </div>
-                <div>{m.content}</div>
-              </li>
-            ))}
-          </ul>
+              </div>
+              <div style={{ fontSize: '0.88rem', color: '#FFFFFF', marginTop: 4 }}>{msg.content}</div>
+            </div>
+          ))
         )}
-      </section>
+      </div>
+
+      {/* Inline Reply Composer */}
+      <form onSubmit={handleReply} style={{ display: 'flex', gap: 8 }}>
+        <input
+          className="input"
+          value={replyText}
+          onChange={(e) => setReplyText(e.target.value)}
+          placeholder={replyTargetId ? `Reply to ${replyTargetId}...` : `Broadcast dispatch to ${selectedFilter}...`}
+          aria-label="Department reply input"
+        />
+        <button type="submit" className="btn btn-primary" disabled={!replyText.trim()}>
+          <Send size={15} aria-hidden="true" />
+          <span>Reply</span>
+        </button>
+      </form>
     </div>
   );
 };

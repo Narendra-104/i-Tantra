@@ -1,75 +1,335 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Mic, Send, Volume2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { DeliveryBadge, PriorityBadge } from '../components/StatusBadge';
+import { SUPPORTED_LANGUAGES, getLanguageMeta, getStrings } from '../i18n/localization';
+import type { DepartmentId } from '../types';
+
+const DEPT_OPTIONS: Array<{ id: DepartmentId | 'GLOBAL'; title: string }> = [
+  { id: 'NDRF', title: 'NDRF / Search & Rescue' },
+  { id: 'MEDICAL', title: 'Medical Response' },
+  { id: 'POLICE', title: 'Police' },
+  { id: 'FIRE', title: 'Fire & Disaster' },
+  { id: 'RAILWAY', title: 'Railway Commission' },
+  { id: 'CIVIL', title: 'Civil Defence' },
+  { id: 'GLOBAL', title: 'All / Global Broadcast' },
+];
 
 export const DashboardPage: React.FC = () => {
-  const { user, messages, alerts, onlineUserIds, pendingCount, isOnline, wsConnected } = useApp();
-  const activeSos = alerts.filter((a) => a.status === 'ACTIVE');
+  const {
+    languageCode,
+    setLanguageCode,
+    isOnline,
+    backendReachable,
+    isLocalOfflineSession,
+    wsConnected,
+    speakText,
+    sendHybridMessage,
+  } = useApp();
+  const navigate = useNavigate();
+  const strings = getStrings(languageCode);
+  const langMeta = getLanguageMeta(languageCode);
+
+  const [isRecording, setIsRecording] = useState(false);
+  const [transcript, setTranscript] = useState('');
+  const [showRecipientModal, setShowRecipientModal] = useState(false);
+  const [sendStatus, setSendStatus] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+
+  const connectedOnline = isOnline && backendReachable && !isLocalOfflineSession;
+  const connectionLabel = connectedOnline
+    ? `${strings.connectedStatus}: ${wsConnected ? 'Cloud + WS Live' : 'FastAPI Backend'}`
+    : `${strings.disconnectedStatus} (IndexedDB Mesh Queue)`;
+
+  const startSpeech = () => {
+    setSendStatus(null);
+    setIsRecording(true);
+    const SpeechRec =
+      (window as unknown as Record<string, unknown>).SpeechRecognition ||
+      (window as unknown as Record<string, unknown>).webkitSpeechRecognition;
+    if (typeof SpeechRec === 'function') {
+      try {
+        const rec = new (SpeechRec as new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: (() => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        })();
+        rec.lang = langMeta.bcp47;
+        rec.interimResults = true;
+        rec.continuous = false;
+        rec.onresult = (ev) => {
+          const joined = Array.from({ length: ev.results.length })
+            .map((_, i) => ev.results[i][0]?.transcript || '')
+            .join(' ')
+            .trim();
+          if (joined) setTranscript(joined);
+        };
+        rec.onerror = () => setIsRecording(false);
+        rec.onend = () => setIsRecording(false);
+        recognitionRef.current = rec;
+        rec.start();
+      } catch {
+        setIsRecording(false);
+      }
+    }
+  };
+
+  const stopSpeech = () => {
+    setIsRecording(false);
+    try {
+      recognitionRef.current?.stop?.();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDispatch = async (target: DepartmentId | 'GLOBAL') => {
+    const clean = transcript.trim();
+    if (!clean || sending) return;
+    setSending(true);
+    try {
+      await sendHybridMessage({
+        content: clean,
+        department_id: target === 'GLOBAL' ? null : target,
+        receiver_id: target === 'GLOBAL' ? null : target,
+        priority: 'NORMAL',
+      });
+      const label = DEPT_OPTIONS.find((d) => d.id === target)?.title || target;
+      setSendStatus(`Dispatched to ${label}`);
+      setTranscript('');
+      setShowRecipientModal(false);
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      <h1 style={{ margin: 0 }}>User Dashboard</h1>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.15rem', minHeight: 'calc(100vh - 155px)' }}>
+      {/* Centered Header matching RadioScreen.kt */}
+      <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.25rem', fontWeight: 800, color: '#00E676', textTransform: 'uppercase' }}>
+        {strings.tabRadio}
+      </h1>
 
-      <section className="grid-3" aria-label="Status Overview">
-        <div className="card">
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Active SOS Alerts</div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--danger)' }}>{activeSos.length}</div>
-        </div>
-        <div className="card">
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Messages Synced</div>
-          <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--accent)' }}>{messages.length}</div>
-        </div>
-        <div className="card">
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Online Peers / Pending Queue</div>
-          <div style={{ fontSize: '2rem', fontWeight: 800 }}>
-            {onlineUserIds.size} / <span style={{ color: 'var(--warn)' }}>{pendingCount}</span>
-          </div>
-        </div>
-      </section>
+      {/* Connection Status Dot Row */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span
+          style={{
+            width: 10,
+            height: 10,
+            borderRadius: 999,
+            backgroundColor: connectedOnline ? '#00E676' : '#FF3B5C',
+            display: 'inline-block',
+          }}
+          aria-hidden="true"
+        />
+        <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text)' }}>{connectionLabel}</span>
+      </div>
 
-      <section className="grid-2">
-        <div className="card">
-          <h2 style={{ marginTop: 0 }}>Quick Actions</h2>
-          <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <Link to="/messages" className="btn btn-primary">
-              Send Message
-            </Link>
-            <Link to="/sos" className="btn btn-danger">
-              Trigger Emergency SOS
-            </Link>
-            <Link to="/location" className="btn btn-secondary">
-              Share GPS Location
-            </Link>
-          </div>
-          <p style={{ color: 'var(--text-muted)', marginTop: '1rem', fontSize: '0.9rem' }}>
-            Connectivity: {isOnline ? 'Internet Reachable' : 'Offline (IndexedDB Queue Active)'} • WebSocket:{' '}
-            {wsConnected ? 'Connected' : 'Disconnected'} • Identity: {user?.username}
-          </p>
-        </div>
+      {/* Circular PTT Mic Button */}
+      <button
+        type="button"
+        onPointerDown={startSpeech}
+        onPointerUp={stopSpeech}
+        onPointerLeave={() => {
+          if (isRecording) stopSpeech();
+        }}
+        onClick={() => {
+          if (!isRecording && !transcript) {
+            setSendStatus('Tip: Hold button to dictate via mic, or type directly in the transcript box below.');
+          }
+        }}
+        aria-pressed={isRecording}
+        style={{
+          marginTop: '0.5rem',
+          width: 132,
+          height: 132,
+          borderRadius: 999,
+          border: `2px solid ${isRecording ? '#00E676' : '#00E5FF'}`,
+          backgroundColor: isRecording ? 'rgba(0, 230, 118, 0.2)' : '#161A22',
+          color: isRecording ? '#00E676' : '#FFFFFF',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+          padding: 10,
+          cursor: 'pointer',
+          boxShadow: isRecording ? '0 0 24px rgba(0, 230, 118, 0.4)' : '0 8px 20px rgba(0,0,0,0.4)',
+        }}
+      >
+        <Mic size={36} color={isRecording ? '#00E676' : '#FFFFFF'} aria-hidden="true" />
+        <span style={{ fontSize: '0.65rem', fontWeight: 800, lineHeight: 1.2, textAlign: 'center', textTransform: 'uppercase' }}>
+          {isRecording ? strings.listening : strings.holdPtt}
+        </span>
+      </button>
 
-        <div className="card">
-          <h2 style={{ marginTop: 0 }}>Recent Dispatches</h2>
-          {messages.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)' }}>No messages yet. Start a conversation from Messages.</p>
-          ) : (
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-              {messages.slice(-4).reverse().map((m) => (
-                <li key={m.idempotency_key} style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <strong>{m.sender_name || m.sender_id}</strong>
-                    <div style={{ display: 'flex', gap: '0.35rem' }}>
-                      <PriorityBadge priority={m.priority} />
-                      <DeliveryBadge status={m.status} />
-                    </div>
-                  </div>
-                  <div style={{ fontSize: '0.92rem', marginTop: '0.25rem' }}>{m.content}</div>
-                </li>
+      {/* Transcript Box (matches RadioScreen DarkSurfaceVariant editable transcript) */}
+      <div style={{ width: '100%', marginTop: '0.4rem' }}>
+        <label htmlFor="radio-transcript" className="sr-only">
+          Recognized speech or typed emergency dispatch
+        </label>
+        <textarea
+          id="radio-transcript"
+          rows={4}
+          value={transcript}
+          onChange={(e) => setTranscript(e.target.value)}
+          placeholder='"Need assistance at building entrance."'
+          style={{
+            width: '100%',
+            backgroundColor: '#212631',
+            color: '#FFFFFF',
+            border: '1px solid #64748B',
+            borderRadius: 8,
+            padding: '1rem',
+            fontSize: '1rem',
+            textAlign: 'center',
+            resize: 'vertical',
+          }}
+        />
+      </div>
+
+      {sendStatus && (
+        <div role="status" style={{ color: '#00E676', fontSize: '0.82rem', fontWeight: 600 }}>
+          {sendStatus}
+        </div>
+      )}
+
+      {/* PLAY & SEND Actions */}
+      <div style={{ width: '100%', display: 'flex', justifyContent: 'space-evenly', gap: '1rem' }}>
+        <button
+          type="button"
+          className="btn"
+          disabled={!transcript.trim()}
+          onClick={() => speakText(transcript, languageCode)}
+          style={{
+            backgroundColor: '#161A22',
+            color: '#FFFFFF',
+            border: '1px solid #30363D',
+            minWidth: 120,
+          }}
+        >
+          <Volume2 size={18} aria-hidden="true" />
+          <span>PLAY</span>
+        </button>
+
+        <button
+          type="button"
+          className="btn"
+          disabled={!transcript.trim() || sending}
+          onClick={() => setShowRecipientModal(true)}
+          style={{
+            backgroundColor: '#00E676',
+            color: '#161A22',
+            fontWeight: 800,
+            minWidth: 120,
+          }}
+        >
+          <span>{strings.sendBtn.toUpperCase()}</span>
+          <Send size={17} aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* Bottom info row matching RadioScreen.kt */}
+      <div
+        style={{
+          marginTop: 'auto',
+          width: '100%',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '0.5rem',
+          paddingTop: '0.75rem',
+          borderTop: '1px solid var(--border)',
+          fontSize: '0.85rem',
+        }}
+      >
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ color: 'var(--text-muted)' }}>Language:</span>
+          <select
+            aria-label="Radio Speech Language"
+            value={languageCode}
+            onChange={(e) => setLanguageCode(e.target.value)}
+            style={{
+              backgroundColor: 'var(--surface)',
+              color: 'var(--text)',
+              border: '1px solid var(--border)',
+              borderRadius: 6,
+              padding: '0.25rem 0.5rem',
+              fontWeight: 600,
+            }}
+          >
+            {SUPPORTED_LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.displayName} ({l.nativeName})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => navigate('/settings')}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text)',
+            fontWeight: 600,
+            cursor: 'pointer',
+            padding: 0,
+          }}
+        >
+          Connection: {connectedOnline ? 'Hybrid Cloud + Mesh' : 'Local IndexedDB'} ●
+        </button>
+      </div>
+
+      {/* Select Receiving Department Dialog */}
+      {showRecipientModal && (
+        <div role="dialog" aria-modal="true" aria-labelledby="radio-dept-title" className="itantra-modal-backdrop">
+          <div className="itantra-modal">
+            <h2 id="radio-dept-title" style={{ margin: '0 0 6px', fontSize: '1.05rem', color: '#FFFFFF' }}>
+              Select Receiving Department
+            </h2>
+            <p style={{ margin: '0 0 12px', fontSize: '0.78rem', color: '#CBD5E1' }}>
+              Choose the department to receive this audio dispatch:
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {DEPT_OPTIONS.map((dept) => (
+                <button
+                  key={dept.id}
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void handleDispatch(dept.id)}
+                  style={{
+                    width: '100%',
+                    padding: '0.65rem',
+                    borderRadius: 8,
+                    border: 'none',
+                    backgroundColor: '#212631',
+                    color: '#00E676',
+                    fontWeight: 700,
+                    fontSize: '0.86rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {dept.title}
+                </button>
               ))}
-            </ul>
-          )}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowRecipientModal(false)}>
+                Cancel
+              </button>
+            </div>
+          </div>
         </div>
-      </section>
+      )}
     </div>
   );
 };
